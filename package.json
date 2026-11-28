@@ -1,0 +1,35 @@
+{
+  "name": "@local/dsh-quick-restart",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DSH 快速重启：侧边栏底部一键「完全退出 → 自动重开」，重启完成后自动把浏览器带回新地址。",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./restart.sh": "./restart.sh"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "restart.sh",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md"
+  ],
+  "icon": "./icon.svg",
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  }
+}

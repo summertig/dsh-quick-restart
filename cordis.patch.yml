@@ -1,0 +1,4 @@
+- insert:
+    - id: quick-restart
+      name: '@local/dsh-quick-restart'
+      config: {}
