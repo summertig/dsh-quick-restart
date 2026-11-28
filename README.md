@@ -55,7 +55,3 @@ zsh <本仓库路径>/restart.sh browser
 | `cordis.patch.yml` | Cordis bundle patch：把本插件插进 profile 的插件清单 |
 
 版本变更见 [CHANGELOG.md](./CHANGELOG.md)。
-
-## 同步
-
-本仓库与 GitHub 同步：<https://github.com/summertig/summer-quick-restart>
