@@ -54,11 +54,7 @@ zsh <本仓库路径>/restart.sh browser
 | `restart.sh` | 孤儿脚本：quit → 等完全退出 → open 重开 → 等新 runId → 回连浏览器 |
 | `cordis.patch.yml` | Cordis bundle patch：把本插件插进 profile 的插件清单 |
 
-## 版本记录
-
-- **1.2.0**（2026-11-28）：有正在运行的会话任务才弹确认，无任务直接重启（`sessions.list` 快照 `running` 位判定，判定异常保守弹确认）；client 半片 `inject` 补声明 `sessions`（否则运行时抛 `cannot get property "sessions" without inject`）。
-- **1.1.0**（2026-11-28）：按钮从侧边栏底部迁到会话头右上角工具区（`order: -20`，宿主原生最小占用是 forge-panel 的 `-8`，稳定排第一）；图标换 Lucide `refresh-cw` 线性双弧箭头（stroke 2px，对齐 DSW 线性风格），悬停旋转一圈（`prefers-reduced-motion` 降级）；弹层/覆盖层按槽位契约 portal 到 `document.body`，避开 header 区 overflow 裁剪。
-- **1.0.0**（2026-11-28）：首个版本：侧边栏底部按钮；孤儿脚本完成「完全退出 → 自动重开」；状态文件传递 runId + 随机端口，重启后浏览器自动回连新地址；桌面内嵌窗口由 Electron 自动恢复。
+版本变更见 [CHANGELOG.md](./CHANGELOG.md)。
 
 ## 同步
 

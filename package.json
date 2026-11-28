@@ -17,7 +17,8 @@
     "restart.sh",
     "cordis.patch.yml",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "icon": "./icon.svg",
   "dsh": {
