@@ -1,10 +1,10 @@
 # dsh-quick-restart · DSH 快速重启按钮
 
-DSH（DeepSeek Harness）侧边栏底部的「重启 DSH」按钮：一键完成**完全退出 → 自动重开**，重启完成后自动把浏览器带回新地址。改插件、改配置后需要重启生效时，不用再手动退出再打开。
+DSH（DeepSeek Harness）会话头右上角的「重启 DSH」按钮：一键完成**完全退出 → 自动重开**，重启完成后自动把浏览器带回新地址。改插件、改配置后需要重启生效时，不用再手动退出再打开。
 
 ## 交互
 
-- 按钮位置：侧边栏底部（设置行上方），窄图标栏显示图标、宽侧栏显示「重启 DSH」
+- 按钮位置：会话标题栏右侧工具区（`conversation.session.header.utilities` 槽位，图标按钮 + 悬停提示；仅在打开会话时渲染）
 - 点击 → 确认弹层（活动任务会被中断）→ 确认 → 全屏「正在重启…」覆盖层
 - 宿主优雅退出（有活动任务时 DSH 自己会弹任务确认框，处理后才继续）
 - 重新启动后：外部浏览器场景自动打开新地址（web 端口每次启动随机，脚本从状态文件取新端口）；桌面内嵌窗口由 Electron 自动恢复
@@ -14,7 +14,7 @@ DSH（DeepSeek Harness）侧边栏底部的「重启 DSH」按钮：一键完成
 | 文件 | 职责 |
 | --- | --- |
 | `index.js` | 宿主半片：维护状态文件（runId/端口），`POST /quick-restart/restart` 拉起孤儿脚本 |
-| `client.js` | Web 半片：`sidebar.footer.action` 槽位注入按钮 + 确认弹层 + 重启覆盖层 |
+| `client.js` | Web 半片：`conversation.session.header.utilities` 槽位注入按钮 + 确认弹层（portal）+ 重启覆盖层 |
 | `restart.sh` | 孤儿脚本：quit → 等完全退出 → open 重开 → 等新 runId → 回连浏览器 |
 
 ## 诊断

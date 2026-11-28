@@ -1,16 +1,19 @@
 /* dsh-quick-restart · 客户端半片（Web 平台）
  *
- * 侧边栏底部（设置行上方）常驻「重启 DSH」按钮：
- *   点击 → 确认弹层 → POST /quick-restart/restart → 全屏「正在重启」覆盖层。
- *   宿主半片拉起孤儿脚本完成：完全退出 → 自动重开 → 把浏览器带回新地址。
+ * 会话头右上角 utilities 区（conversation.session.header.utilities）「重启 DSH」图标按钮：
+ *   点击 → 确认弹层（portal 到 body，避开 header 区 overflow 裁剪）→ POST /quick-restart/restart
+ *   → 全屏「正在重启」覆盖层。宿主半片拉起孤儿脚本完成：完全退出 → 自动重开 → 把浏览器带回新地址。
  *   桌面内嵌窗口（dsh-app: 协议）不回连浏览器，窗口由 Electron 自动恢复。
+ *   注意：该槽位 scope 为 session，仅在打开会话时渲染（宿主契约，同 better-sidebar 用法）。
  * 样式只用 --dsw-alias-* token（带浅色回退），明暗主题均可读。 */
 window.__ModuleLoader__.load({
   id: '@local/dsh-quick-restart',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
-    const { useState, useEffect, useCallback, useRef } = React;
+    const { useState, useEffect, useCallback } = React;
+    let createPortal = null;
+    try { createPortal = require('react-dom').createPortal } catch (e) { createPortal = null }
 
     const API = '/quick-restart';
 
@@ -19,17 +22,26 @@ window.__ModuleLoader__.load({
       try { return typeof ctx.get === 'function' ? ctx.get(n) : undefined } catch (e) { return undefined }
     };
 
-    /* Material restart_alt：环形重启箭头，线条风格继承颜色 */
-    const iconRestart = 'M12 5V3.2c0-.6-.7-1-1.2-.5L7.4 6.5c-.3.4-.3.9 0 1.3l3.4 3.8c.5.5 1.2.1 1.2-.5V9c2.8 0 5 2.2 5 5s-2.2 5-5 5-5-2.2-5-5H5c0 3.9 3.1 7 7 7s7-3.1 7-7-3.1-7-7-7z';
-    const Icon = ({ d, size }) =>
-      h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' },
-        h('path', { d }));
+    /* Lucide refresh-cw 线性图标（stroke 风格对齐 DSW），hover 时旋转一圈 */
+    const iconRestart = {
+      paths: [
+        'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8',
+        'M21 3v5h-5',
+        'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16',
+        'M8 16H3v5',
+      ],
+    };
+    const Icon = ({ paths, size }) =>
+      h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+        paths.map((d, i) => h('path', { key: i, d })));
 
     const CSS = `
-.qr-foot-btn{display:flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;flex:0 0 36px;width:36px;height:36px;margin:4px 2px;padding:0;border:0;border-radius:var(--dsw-radius-md,12px);background:transparent;color:var(--dsw-alias-label-primary,#1c1f26);cursor:pointer;transition:background .15s ease}
-.qr-foot-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(15,17,21,.08))}
-.qr-foot-btn:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4675dc));outline-offset:-2px}
-.qr-foot-btn.is-wide{flex:1 1 auto;width:auto;justify-content:flex-start;padding:0 10px;font-size:12.5px;font-weight:500}
+.qr-head-btn{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:28px;padding:0;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-primary,#1c1f26);cursor:pointer;transition:background .15s ease}
+.qr-head-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(15,17,21,.08))}
+.qr-head-btn:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4675dc));outline-offset:-2px}
+.qr-head-btn svg{transform-origin:50% 50%;transition:transform .55s cubic-bezier(.45,0,.25,1)}
+.qr-head-btn:hover svg,.qr-head-btn:focus-visible svg{transform:rotate(360deg)}
+@media (prefers-reduced-motion: reduce){.qr-head-btn svg{transition:none}}
 .qr-mask{position:fixed;inset:0;z-index:99990;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45)}
 .qr-card{box-sizing:border-box;width:min(320px,calc(100vw - 48px));padding:18px 18px 16px;border:1px solid var(--dsw-alias-border-l2,#d0d4dc);border-radius:14px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#1c1f26);box-shadow:0 12px 36px rgba(0,0,0,.22)}
 .qr-card-title{margin:0 0 6px;font-size:13.5px;font-weight:600}
@@ -76,8 +88,8 @@ window.__ModuleLoader__.load({
         h('p', { className: 'qr-overlay-tip' }, '若长时间无响应：请到桌面确认任务中断弹窗，或手动打开 DSH。'),
       );
 
-    /* ---------- 侧栏底部按钮 ---------- */
-    const FooterButton = ({ wide }) => {
+    /* ---------- 会话头右上角按钮 ---------- */
+    const HeaderButton = () => {
       const [confirming, setConfirming] = useState(false);
       const [restarting, setRestarting] = useState(false);
       const [error, setError] = useState('');
@@ -109,19 +121,20 @@ window.__ModuleLoader__.load({
         }
       }, []);
 
+      /* header utilities 区容器 overflow 裁剪（契约注明 overlays must portal），弹层一律 portal 到 document.body */
+      const portal = (v) => (createPortal ? createPortal(v, document.body) : v);
       return h(React.Fragment, null,
         h('button', {
           type: 'button',
-          className: 'qr-foot-btn' + (wide ? ' is-wide' : ''),
+          className: 'qr-head-btn',
           title: '完全重启 DSH（退出后自动重开）',
           'aria-label': '完全重启 DSH',
           onClick: () => { setError(''); setConfirming(true) },
         },
-          h(Icon, { d: iconRestart, size: wide ? 16 : 18 }),
-          wide ? h('span', null, '重启 DSH') : null,
+          h(Icon, { paths: iconRestart.paths, size: 17 }),
         ),
-        confirming ? h(ConfirmLayer, { onConfirm: doRestart, onCancel, error }) : null,
-        restarting ? h(RestartOverlay) : null,
+        confirming ? portal(h(ConfirmLayer, { onConfirm: doRestart, onCancel, error })) : null,
+        restarting ? portal(h(RestartOverlay)) : null,
       );
     };
 
@@ -142,11 +155,12 @@ window.__ModuleLoader__.load({
           document.head.appendChild(styleEl);
         } catch (e) { /* ignore */ }
         try {
-          /* sidebar.footer.action：宿主侧栏底部、设置行上方的操作位（list 槽位，owner props 仅 wide） */
-          slots.inject('sidebar.footer.action', function () {
+          /* conversation.session.header.utilities：会话头右侧工具区（list 槽位，owner props 为 marker-only）；
+           * better-sidebar 同款用法；scope 为 session，仅在打开会话时渲染 */
+          slots.inject('conversation.session.header.utilities', function () {
             return slots.register(
-              { name: 'sidebar.footer.action', id: 'dsh-quick-restart', order: 10, label: function () { return '重启 DSH' } },
-              (props) => h(FooterButton, { wide: props?.wide }),
+              { name: 'conversation.session.header.utilities', id: 'dsh-quick-restart', order: -20, label: function () { return '重启 DSH' } },
+              () => h(HeaderButton),
             );
           });
         } catch (e) {
