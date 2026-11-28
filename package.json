@@ -1,8 +1,8 @@
 {
-  "name": "@local/dsh-quick-restart",
-  "version": "1.0.0",
+  "name": "@local/summer-quick-restart",
+  "version": "1.2.0",
   "private": true,
-  "description": "DSH 快速重启：侧边栏底部一键「完全退出 → 自动重开」，重启完成后自动把浏览器带回新地址。",
+  "description": "DSH 快速重启：会话头右上角一键「完全退出 → 自动重开」，有运行任务才确认，重启完成后自动把浏览器带回新地址。",
   "type": "module",
   "exports": {
     ".": "./index.js",
