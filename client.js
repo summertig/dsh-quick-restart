@@ -89,7 +89,7 @@ window.__ModuleLoader__.load({
       );
 
     /* ---------- 会话头右上角按钮 ---------- */
-    const HeaderButton = () => {
+    const HeaderButton = ({ hasRunning }) => {
       const [confirming, setConfirming] = useState(false);
       const [restarting, setRestarting] = useState(false);
       const [error, setError] = useState('');
@@ -121,6 +121,14 @@ window.__ModuleLoader__.load({
         }
       }, []);
 
+      const onClick = useCallback(() => {
+        setError('');
+        /* 有正在运行的会话任务才弹确认；检测异常时保守弹确认（防误杀任务） */
+        let running = true;
+        try { running = hasRunning ? hasRunning() : true } catch (e) { running = true }
+        if (running) setConfirming(true); else doRestart();
+      }, [hasRunning, doRestart]);
+
       /* header utilities 区容器 overflow 裁剪（契约注明 overlays must portal），弹层一律 portal 到 document.body */
       const portal = (v) => (createPortal ? createPortal(v, document.body) : v);
       return h(React.Fragment, null,
@@ -129,7 +137,7 @@ window.__ModuleLoader__.load({
           className: 'qr-head-btn',
           title: '完全重启 DSH（退出后自动重开）',
           'aria-label': '完全重启 DSH',
-          onClick: () => { setError(''); setConfirming(true) },
+          onClick,
         },
           h(Icon, { paths: iconRestart.paths, size: 17 }),
         ),
@@ -138,15 +146,22 @@ window.__ModuleLoader__.load({
       );
     };
 
-    /* 必须声明依赖（summer-req-board 实测结论）：否则 apply 可能早于 slots 服务就绪 */
+    /* 必须声明依赖（summer-req-board 实测结论）：否则 apply 可能早于 slots 服务就绪；
+     * sessions 必须显式声明，否则运行时抛 cannot get property "sessions" without inject（better-sidebar 同款） */
     return {
-      inject: ['slots'],
+      inject: ['slots', 'sessions'],
       apply(ctx) {
         const slots = svcOf(ctx, 'slots');
         if (!slots || typeof slots.inject !== 'function' || typeof slots.register !== 'function') {
           try { console.error('[dsh-quick-restart] slots 服务不可用，按钮未注册') } catch (e) { /* ignore */ }
           return;
         }
+        /* 是否有正在运行的会话任务：sessions.list 快照行的 running 位（宿主 live running-state，SessionSummary.running） */
+        const hasRunning = () => {
+          const snap = (() => { try { return ctx.sessions?.list?.getSnapshot?.() } catch (e) { return undefined } })();
+          if (!snap || !Array.isArray(snap.ids) || !snap.byId) throw new Error('sessions 快照不可用');
+          return snap.ids.some((id) => { const row = snap.byId[id]; return !!(row && row.running) });
+        };
         let styleEl = null;
         try {
           styleEl = document.createElement('style');
@@ -160,7 +175,7 @@ window.__ModuleLoader__.load({
           slots.inject('conversation.session.header.utilities', function () {
             return slots.register(
               { name: 'conversation.session.header.utilities', id: 'dsh-quick-restart', order: -20, label: function () { return '重启 DSH' } },
-              () => h(HeaderButton),
+              () => h(HeaderButton, { hasRunning }),
             );
           });
         } catch (e) {
