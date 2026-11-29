@@ -1,4 +1,4 @@
-# summer-quick-restart · DSH 快速重启按钮
+# summer-quick-restart · DSH 快速重启按钮（summer）
 
 DSH（DeepSeek Harness）会话头右上角的一键**完全重启**按钮：**完全退出 → 自动重新打开 → 自动把浏览器带回新地址**。改插件、改配置后需要重启生效时，不用再手动退出再打开。
 

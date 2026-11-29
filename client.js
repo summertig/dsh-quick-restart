@@ -174,7 +174,7 @@ window.__ModuleLoader__.load({
            * better-sidebar 同款用法；scope 为 session，仅在打开会话时渲染 */
           slots.inject('conversation.session.header.utilities', function () {
             return slots.register(
-              { name: 'conversation.session.header.utilities', id: 'summer-quick-restart', order: -20, label: function () { return '重启 DSH' } },
+               { name: 'conversation.session.header.utilities', id: 'summer-quick-restart', order: -20, label: function () { return '重启 DSH（summer）' } },
               () => h(HeaderButton, { hasRunning }),
             );
           });
