@@ -1,9 +1,9 @@
-/* summer-quick-restart · 宿主半片
+/* dsh-quick-restart · 宿主半片
  *
  * 职责：
- *   1. activate 时把本次会话的 runId / Web 端口写进 ~/.dsh/summer-quick-restart-state.json，
+ *   1. activate 时把本次会话的 runId / Web 端口写进 ~/.dsh/dsh-quick-restart-state.json，
  *      供重启脚本在 DSH 完全重启后辨认“新会话已就绪”并拿到新端口（端口每次启动随机）。
- *   2. HTTP 路由 /summer-quick-restart/*：
+ *   2. HTTP 路由 /dsh-quick-restart/*：
  *      GET  state            返回当前会话信息（并自愈式补写状态文件）
  *      POST restart          拉起包内 restart.sh 作为脱离进程组的孤儿进程（detached + unref），
  *                            脚本负责“优雅退出 → 等完全退出 → 重新打开 → 浏览器回连新地址”。
@@ -16,10 +16,10 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const PREFIX = '/summer-quick-restart'
+const PREFIX = '/dsh-quick-restart'
 const APP_NAME = 'DeepSeek Harness'
-const STATE_FILE = join(homedir(), '.dsh', 'summer-quick-restart-state.json')
-const LOG_FILE = join(homedir(), '.dsh', 'summer-quick-restart-host.log')
+const STATE_FILE = join(homedir(), '.dsh', 'dsh-quick-restart-state.json')
+const LOG_FILE = join(homedir(), '.dsh', 'dsh-quick-restart-host.log')
 
 /* 每次宿主进程启动必变（pid + 时刻），重启脚本据此判定新会话就绪 */
 const RUN_ID = `${process.pid}-${Date.now()}`
@@ -95,7 +95,7 @@ function scriptCandidates() {
   const here = dirname(fileURLToPath(import.meta.url))
   return [
     join(here, 'restart.sh'),
-    join(homedir(), '.dsh', 'profiles', 'desktop', 'node_modules', '@local', 'summer-quick-restart', 'restart.sh'),
+    join(homedir(), '.dsh', 'profiles', 'desktop', 'node_modules', '@local', 'dsh-quick-restart', 'restart.sh'),
   ]
 }
 
@@ -114,7 +114,7 @@ function armRestart(ctx, from) {
         HOME: process.env.HOME || homedir(),
         USER: process.env.USER || '',
         PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
-        SUMMER_QUICK_RESTART_FROM: from,
+        DSH_QUICK_RESTART_FROM: from,
       },
     })
     child.unref()
@@ -126,7 +126,7 @@ function armRestart(ctx, from) {
   }
 }
 
-export const name = 'summer-quick-restart'
+export const name = 'dsh-quick-restart'
 /* Cordis 宿主语义：声明后宿主保证 webServer 就绪才调用 apply（media-desk / summer-req-board 同款）。 */
 export const inject = ['webServer']
 
@@ -163,7 +163,7 @@ export function apply(ctx) {
           json(res, 500, { ok: false, reason: String((e && e.message) || e) })
         }
       },
-    }), 'summer-quick-restart: routes')
+    }), 'dsh-quick-restart: routes')
     trace('register ok', `prefix=${PREFIX}`)
   }
   start()

@@ -1,5 +1,5 @@
 {
-  "name": "@summertig/summer-quick-restart",
+  "name": "@summertig/dsh-quick-restart",
   "version": "1.2.0",
   "description": "DSH 快速重启：会话头右上角一键「完全退出 → 自动重开」，有运行任务才确认，重启完成后自动把浏览器带回新地址。",
   "license": "MIT",
@@ -7,7 +7,7 @@
   "keywords": ["dsh", "deepseek-harness", "plugin", "restart"],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/summertig/summer-quick-restart.git"
+    "url": "git+https://github.com/summertig/dsh-quick-restart.git"
   },
   "publishConfig": {
     "access": "public"

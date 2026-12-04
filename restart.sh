@@ -1,14 +1,14 @@
 #!/bin/zsh
-# summer-quick-restart · 重启脚本（宿主插件以脱离进程组的孤儿进程拉起，也可手动执行）
+# dsh-quick-restart · 重启脚本（宿主插件以脱离进程组的孤儿进程拉起，也可手动执行）
 #
 # 流程：优雅退出 DSH → 轮询等进程完全消失 → open 重新启动 → 等插件报平安（新 runId）
 #       → 把浏览器带回新地址（desktop 内嵌场景跳过回连，窗口由 Electron 自动恢复）。
-# 诊断：全过程写 ~/.dsh/summer-quick-restart.log；状态文件 ~/.dsh/summer-quick-restart-state.json。
+# 诊断：全过程写 ~/.dsh/dsh-quick-restart.log；状态文件 ~/.dsh/dsh-quick-restart-state.json。
 #
 # 用法：restart.sh [browser|desktop]
 
-LOG="$HOME/.dsh/summer-quick-restart.log"
-STATE="$HOME/.dsh/summer-quick-restart-state.json"
+LOG="$HOME/.dsh/dsh-quick-restart.log"
+STATE="$HOME/.dsh/dsh-quick-restart-state.json"
 APP_NAME="DeepSeek Harness"
 FROM="${1:-browser}"
 

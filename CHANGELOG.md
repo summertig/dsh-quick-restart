@@ -1,6 +1,6 @@
 # Changelog
 
-本文件记录 summer-quick-restart 的全部版本变更（遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 约定）。
+本文件记录 dsh-quick-restart 的全部版本变更（遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 约定）。
 
 ## [1.2.0] - 2026-11-28
 

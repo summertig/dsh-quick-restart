@@ -1,4 +1,4 @@
-# summer-quick-restart · DSH 快速重启按钮（summer）
+# dsh-quick-restart · DSH 快速重启按钮
 
 DSH（DeepSeek Harness）会话头右上角的一键**完全重启**按钮：**完全退出 → 自动重新打开 → 自动把浏览器带回新地址**。改插件、改配置后需要重启生效时，不用再手动退出再打开。
 
@@ -28,8 +28,8 @@ DSH（DeepSeek Harness）会话头右上角的一键**完全重启**按钮：**�
 ### 安装（desktop profile，pnpm link 模式）
 
 1. `~/.dsh/profiles/desktop/package.json`：
-   - dependencies 增加 `"@local/summer-quick-restart": "link:<本仓库路径>"`；
-   - `dsh.profile.bundles` 数组追加 `"@local/summer-quick-restart"`；
+   - dependencies 增加 `"@local/dsh-quick-restart": "link:<本仓库路径>"`；
+   - `dsh.profile.bundles` 数组追加 `"@local/dsh-quick-restart"`；
 2. `cd ~/.dsh/profiles/desktop && pnpm install`
 3. 重启一次 DSH 生效。
 
@@ -41,15 +41,15 @@ zsh <本仓库路径>/restart.sh browser
 
 ### 诊断
 
-- `~/.dsh/summer-quick-restart-state.json`：本次会话 runId 与 Web 端口（脚本判定「新会话已就绪」的依据）
-- `~/.dsh/summer-quick-restart.log`：重启脚本全程日志
-- `~/.dsh/summer-quick-restart-host.log`：宿主半片日志（module loaded → apply → register ok → restart armed）
+- `~/.dsh/dsh-quick-restart-state.json`：本次会话 runId 与 Web 端口（脚本判定「新会话已就绪」的依据）
+- `~/.dsh/dsh-quick-restart.log`：重启脚本全程日志
+- `~/.dsh/dsh-quick-restart-host.log`：宿主半片日志（module loaded → apply → register ok → restart armed）
 
 ### 文件结构
 
 | 文件 | 职责 |
 | --- | --- |
-| `index.js` | 宿主半片：维护状态文件（runId/端口），注册 `/summer-quick-restart/*` 路由，POST 拉起孤儿脚本 |
+| `index.js` | 宿主半片：维护状态文件（runId/端口），注册 `/dsh-quick-restart/*` 路由，POST 拉起孤儿脚本 |
 | `client.js` | Web 半片：`conversation.session.header.utilities` 槽位注入按钮 + 确认弹层（portal）+ 重启覆盖层 + running 判定 |
 | `restart.sh` | 孤儿脚本：quit → 等完全退出 → open 重开 → 等新 runId → 回连浏览器 |
 | `cordis.patch.yml` | Cordis bundle patch：把本插件插进 profile 的插件清单 |

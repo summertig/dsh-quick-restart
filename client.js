@@ -1,13 +1,13 @@
-/* summer-quick-restart · 客户端半片（Web 平台）
+/* dsh-quick-restart · 客户端半片（Web 平台）
  *
  * 会话头右上角 utilities 区（conversation.session.header.utilities）「重启 DSH」图标按钮：
- *   点击 → 确认弹层（portal 到 body，避开 header 区 overflow 裁剪）→ POST /summer-quick-restart/restart
+ *   点击 → 确认弹层（portal 到 body，避开 header 区 overflow 裁剪）→ POST /dsh-quick-restart/restart
  *   → 全屏「正在重启」覆盖层。宿主半片拉起孤儿脚本完成：完全退出 → 自动重开 → 把浏览器带回新地址。
  *   桌面内嵌窗口（dsh-app: 协议）不回连浏览器，窗口由 Electron 自动恢复。
  *   注意：该槽位 scope 为 session，仅在打开会话时渲染（宿主契约，同 better-sidebar 用法）。
  * 样式只用 --dsw-alias-* token（带浅色回退），明暗主题均可读。 */
 window.__ModuleLoader__.load({
-  id: '@local/summer-quick-restart',
+  id: '@local/dsh-quick-restart',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     let createPortal = null;
     try { createPortal = require('react-dom').createPortal } catch (e) { createPortal = null }
 
-    const API = '/summer-quick-restart';
+    const API = '/dsh-quick-restart';
 
     const svcOf = (ctx, n) => {
       try { if (ctx[n] && typeof ctx[n] === 'object') return ctx[n] } catch (e) { /* ignore */ }
@@ -117,7 +117,7 @@ window.__ModuleLoader__.load({
           if (!d.ok) { setRestarting(false); setConfirming(true); setError(d.reason || '重启脚本拉起失败'); return }
         } catch (e) {
           /* 网络错误大概率是宿主已在退出；保持覆盖层，交给脚本收尾 */
-          try { console.warn('[summer-quick-restart] restart POST failed:', (e && e.message) || e) } catch (e2) { /* ignore */ }
+          try { console.warn('[dsh-quick-restart] restart POST failed:', (e && e.message) || e) } catch (e2) { /* ignore */ }
         }
       }, []);
 
@@ -153,7 +153,7 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         const slots = svcOf(ctx, 'slots');
         if (!slots || typeof slots.inject !== 'function' || typeof slots.register !== 'function') {
-          try { console.error('[summer-quick-restart] slots 服务不可用，按钮未注册') } catch (e) { /* ignore */ }
+          try { console.error('[dsh-quick-restart] slots 服务不可用，按钮未注册') } catch (e) { /* ignore */ }
           return;
         }
         /* 是否有正在运行的会话任务：sessions.list 快照行的 running 位（宿主 live running-state，SessionSummary.running） */
@@ -165,7 +165,7 @@ window.__ModuleLoader__.load({
         let styleEl = null;
         try {
           styleEl = document.createElement('style');
-          styleEl.setAttribute('data-plugin', 'summer-quick-restart');
+          styleEl.setAttribute('data-plugin', 'dsh-quick-restart');
           styleEl.textContent = CSS;
           document.head.appendChild(styleEl);
         } catch (e) { /* ignore */ }
@@ -174,16 +174,16 @@ window.__ModuleLoader__.load({
            * better-sidebar 同款用法；scope 为 session，仅在打开会话时渲染 */
           slots.inject('conversation.session.header.utilities', function () {
             return slots.register(
-               { name: 'conversation.session.header.utilities', id: 'summer-quick-restart', order: -20, label: function () { return '重启 DSH（summer）' } },
+               { name: 'conversation.session.header.utilities', id: 'dsh-quick-restart', order: -20, label: function () { return '重启 DSH' } },
               () => h(HeaderButton, { hasRunning }),
             );
           });
         } catch (e) {
-          try { console.error('[summer-quick-restart] 按钮注册失败', e) } catch (e2) { /* ignore */ }
+          try { console.error('[dsh-quick-restart] 按钮注册失败', e) } catch (e2) { /* ignore */ }
         }
         try { if (ctx.effect) ctx.effect(function () {
           return () => { try { if (styleEl && styleEl.parentNode) styleEl.parentNode.removeChild(styleEl) } catch (e) { /* ignore */ } }
-        }, 'summer-quick-restart: styles') } catch (e) { /* ignore */ }
+        }, 'dsh-quick-restart: styles') } catch (e) { /* ignore */ }
       },
     };
   },

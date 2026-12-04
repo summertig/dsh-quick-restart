@@ -1,4 +1,4 @@
 - insert:
-    - id: summer-quick-restart
-      name: '@local/summer-quick-restart'
+    - id: dsh-quick-restart
+      name: '@local/dsh-quick-restart'
       config: {}
