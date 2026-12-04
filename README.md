@@ -25,13 +25,17 @@ DSH（DeepSeek Harness）会话头右上角的一键**完全重启**按钮：**�
   2. 孤儿脚本（脱离进程组，宿主退出不影响它）执行：优雅退出（`osascript quit`；有活动任务时宿主自己会弹任务中断确认框，留 90 秒宽限）→ 轮询确认进程完全消失 → `open -a` 重新启动；
   3. 浏览器场景：等插件在新进程里报出新的 runId（端口每次启动必变），从状态文件取新端口自动打开新地址；桌面内嵌窗口（`dsh-app:` 协议）场景跳过回连，窗口由 Electron 单实例自动恢复。
 
-### 安装（desktop profile，pnpm link 模式）
+### 安装（desktop profile）
+
+**从 npm 安装（推荐）**：
 
 1. `~/.dsh/profiles/desktop/package.json`：
-   - dependencies 增加 `"@local/dsh-quick-restart": "link:<本仓库路径>"`；
-   - `dsh.profile.bundles` 数组追加 `"@local/dsh-quick-restart"`；
+   - dependencies 增加 `"@summertig/dsh-quick-restart": "^1.0.0"`；
+   - `dsh.profile.bundles` 数组追加 `"@summertig/dsh-quick-restart"`；
 2. `cd ~/.dsh/profiles/desktop && pnpm install`
 3. 重启一次 DSH 生效。
+
+**开发模式（pnpm link 本机源码）**：dependencies 写 `"@local/dsh-quick-restart": "link:<本仓库路径>"`，bundles 写 `"@local/dsh-quick-restart"`，其余同上。
 
 ### 手动等价操作（不依赖按钮）
 
