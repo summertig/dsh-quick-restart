@@ -2,6 +2,19 @@
 
 本文件记录 dsh-quick-restart 的全部版本变更（遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 约定）。
 
+## [1.0.2] - 2026-12-05
+
+### Fixed
+
+- client 半片 `__ModuleLoader__.load` 的 `id` 修正为包名 `@summertig/dsh-quick-restart`（原为 `@local/dsh-quick-restart` 本机 link 时代残留）：宿主按 bundle 包名匹配注册 id，不一致即不采用——npm 装法下宿主半片正常（路由/state 全通）但按钮不出现。本机 link 开发装法改为同名 link（README 更新），@local 伪 scope 装法废止。
+- `index.js` restart.sh 兜底候选路径随包名同步为 `@summertig/dsh-quick-restart`。
+
+## [1.0.1] - 2026-12-05
+
+### Fixed
+
+- bundle patch 的 `name` 由本机 link 名 `@local/dsh-quick-restart` 修正为包名 `@summertig/dsh-quick-restart`（npm 用户按 name 解析包，原写法挂载失败）。
+
 ## [1.0.0] - 2026-12-04
 
 首个公开发布版（`@summertig/dsh-quick-restart`）。前身 `summer-quick-restart` 为本机私有版，历史版本记录不随包公开。

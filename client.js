@@ -7,7 +7,7 @@
  *   注意：该槽位 scope 为 session，仅在打开会话时渲染（宿主契约，同 better-sidebar 用法）。
  * 样式只用 --dsw-alias-* token（带浅色回退），明暗主题均可读。 */
 window.__ModuleLoader__.load({
-  id: '@local/dsh-quick-restart',
+  id: '@summertig/dsh-quick-restart',
   factory(require) {
     const React = require('react');
     const h = React.createElement;

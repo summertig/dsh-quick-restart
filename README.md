@@ -35,7 +35,7 @@ DSH（DeepSeek Harness）会话头右上角的一键**完全重启**按钮：**�
 2. `cd ~/.dsh/profiles/desktop && pnpm install`
 3. 重启一次 DSH 生效。
 
-**开发模式（pnpm link 本机源码）**：dependencies 写 `"@local/dsh-quick-restart": "link:<本仓库路径>"`，bundles 写 `"@local/dsh-quick-restart"`，其余同上。
+**开发模式（pnpm link 本机源码）**：dependencies 写 `"@summertig/dsh-quick-restart": "link:<本仓库路径>"`、bundles 写 `"@summertig/dsh-quick-restart"`——**用同名 link，不要改名挂 @local 伪 scope**（bundle 名与 client 半片注册 id 必须一致，改名即断：宿主半片正常、按钮不出现）。其余同上。
 
 ### 手动等价操作（不依赖按钮）
 

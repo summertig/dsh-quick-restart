@@ -95,7 +95,7 @@ function scriptCandidates() {
   const here = dirname(fileURLToPath(import.meta.url))
   return [
     join(here, 'restart.sh'),
-    join(homedir(), '.dsh', 'profiles', 'desktop', 'node_modules', '@local', 'dsh-quick-restart', 'restart.sh'),
+    join(homedir(), '.dsh', 'profiles', 'desktop', 'node_modules', '@summertig', 'dsh-quick-restart', 'restart.sh'),
   ]
 }
 

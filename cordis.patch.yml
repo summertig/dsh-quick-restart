@@ -1,6 +1,5 @@
-# dsh-quick-restart bundle patch：name 必须等于实际安装包名。
-# npm 安装（dsh plugin add @summertig/dsh-quick-restart）→ 解析为 @summertig/dsh-quick-restart；
-# 本机 link 开发装法（@local/dsh-quick-restart）宿主按 id 兜底也能命中。
+# dsh-quick-restart bundle patch：name 必须等于实际安装包名（宿主按 name 解析包、client 半片按包名注册）。
+# npm 与本机 link 开发装法同名同 id：link 开发时 dependencies 也写 "@summertig/dsh-quick-restart": "link:<路径>"（勿用 @local 伪 scope——那会让 bundle 名与 client.js 注册 id 断开，按钮不注册，2026-12-05 实证）。
 - insert:
     - id: dsh-quick-restart
       name: '@summertig/dsh-quick-restart'
