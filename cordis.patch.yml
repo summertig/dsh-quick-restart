@@ -1,4 +1,7 @@
+# dsh-quick-restart bundle patch：name 必须等于实际安装包名。
+# npm 安装（dsh plugin add @summertig/dsh-quick-restart）→ 解析为 @summertig/dsh-quick-restart；
+# 本机 link 开发装法（@local/dsh-quick-restart）宿主按 id 兜底也能命中。
 - insert:
     - id: dsh-quick-restart
-      name: '@local/dsh-quick-restart'
+      name: '@summertig/dsh-quick-restart'
       config: {}
