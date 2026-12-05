@@ -1,10 +1,15 @@
 {
   "name": "@summertig/dsh-quick-restart",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "DSH 快速重启：会话头右上角一键「完全退出 → 自动重开」，有运行任务才确认，重启完成后自动把浏览器带回新地址。",
   "license": "MIT",
   "author": "summertig",
-  "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "restart"],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "restart"
+  ],
   "engines": {
     "node": ">=20",
     "dsh": ">=0.2.2-rc.3 <0.3.0"
