@@ -61,6 +61,7 @@ window.__ModuleLoader__.load({
 .qr-overlay-title{margin:0;font-size:14px;font-weight:600}
 .qr-overlay-sub{margin:0;max-width:420px;text-align:center;font-size:12.5px;line-height:1.7;color:var(--dsw-alias-label-secondary,#6b7280)}
 .qr-overlay-tip{margin:0;max-width:420px;text-align:center;font-size:12px;line-height:1.7;color:var(--dsw-alias-label-caption,#9aa0ab)}
+.qr-overlay-cancel{margin-top:10px}
 `;
 
     /* ---------- 确认弹层 ---------- */
@@ -80,12 +81,15 @@ window.__ModuleLoader__.load({
       );
 
     /* ---------- 重启中覆盖层（宿主退出后页面断连，此层由已渲染 DOM 保持） ---------- */
-    const RestartOverlay = () =>
+    const RestartOverlay = ({ onCancelWaiting }) =>
       h('div', { className: 'qr-overlay' },
         h('div', { className: 'qr-spinner' }),
         h('p', { className: 'qr-overlay-title' }, 'DSH 正在重启…'),
         h('p', { className: 'qr-overlay-sub' }, '完全退出后会自动重新打开，完成后将自动弹出 DSH 新窗口。'),
-        h('p', { className: 'qr-overlay-tip' }, '若在任务中断弹窗上点了取消，本次重启会自动中止并恢复界面。'),
+        h('p', { className: 'qr-overlay-tip' }, '若在任务中断弹窗上点了取消，点下方按钮立即返回（95 秒后也会自动恢复）。'),
+        onCancelWaiting
+          ? h('button', { type: 'button', className: 'qr-btn qr-btn-ghost qr-overlay-cancel', onClick: onCancelWaiting }, '已在弹窗点了取消，返回')
+          : null,
       );
 
     /* ---------- 会话头右上角按钮 ---------- */
@@ -154,6 +158,13 @@ window.__ModuleLoader__.load({
         }, 3000);
       }, [stopPoll]);
 
+      const cancelWaiting = useCallback(() => {
+        stopPoll();
+        setRestarting(false);
+        setConfirming(true);
+        setError('已中止等待重启：若你在任务中断弹窗上点了取消，DSH 未退出，可重试或继续使用。');
+      }, [stopPoll]);
+
       const onClick = useCallback(() => {
         setError('');
         /* 有正在运行的会话任务才弹确认；检测异常时保守弹确认（防误杀任务） */
@@ -175,7 +186,7 @@ window.__ModuleLoader__.load({
           h(Icon, { paths: iconRestart.paths, size: 17 }),
         ),
         confirming ? portal(h(ConfirmLayer, { onConfirm: doRestart, onCancel, error })) : null,
-        restarting ? portal(h(RestartOverlay)) : null,
+        restarting ? portal(h(RestartOverlay, { onCancelWaiting: cancelWaiting })) : null,
       );
     };
 
