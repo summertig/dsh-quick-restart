@@ -118,8 +118,8 @@ function armRestart(ctx, from) {
       },
     })
     child.unref()
-    trace('restart armed', `from=${from} script=${script} orphanPid=${child.pid}`)
-    return { ok: true, from, script }
+    trace('restart armed', `from=${from} script=${script} orphanPid=${child.pid} runId=${RUN_ID}`)
+    return { ok: true, from, script, runId: RUN_ID }
   } catch (e) {
     trace('arm failed', String((e && e.message) || e))
     return { ok: false, reason: String((e && e.message) || e) }

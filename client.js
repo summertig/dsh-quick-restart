@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const h = React.createElement;
-    const { useState, useEffect, useCallback } = React;
+    const { useState, useEffect, useCallback, useRef } = React;
     let createPortal = null;
     try { createPortal = require('react-dom').createPortal } catch (e) { createPortal = null }
 
@@ -85,7 +85,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'qr-spinner' }),
         h('p', { className: 'qr-overlay-title' }, 'DSH 正在重启…'),
         h('p', { className: 'qr-overlay-sub' }, '完全退出后会自动重新打开，完成后将自动弹出 DSH 新窗口。'),
-        h('p', { className: 'qr-overlay-tip' }, '若长时间无响应：请到桌面确认任务中断弹窗，或手动打开 DSH。'),
+        h('p', { className: 'qr-overlay-tip' }, '若在任务中断弹窗上点了取消，本次重启会自动中止并恢复界面。'),
       );
 
     /* ---------- 会话头右上角按钮 ---------- */
@@ -93,7 +93,14 @@ window.__ModuleLoader__.load({
       const [confirming, setConfirming] = useState(false);
       const [restarting, setRestarting] = useState(false);
       const [error, setError] = useState('');
+      const pollTimer = useRef(null);
       const onCancel = useCallback(() => { setConfirming(false); setError('') }, []);
+
+      const stopPoll = useCallback(() => {
+        if (pollTimer.current) { try { clearInterval(pollTimer.current) } catch (e) { /* ignore */ } pollTimer.current = null }
+      }, []);
+
+      useEffect(() => stopPoll, [stopPoll]);
 
       useEffect(() => {
         if (!confirming) return undefined;
@@ -107,6 +114,7 @@ window.__ModuleLoader__.load({
         setRestarting(true);
         /* 桌面内嵌窗口（dsh-app: 协议）不回连浏览器；外部浏览器场景脚本会带新地址回来 */
         const client = (() => { try { return location.protocol === 'dsh-app:' ? 'desktop' : 'browser' } catch (e) { return 'browser' } })();
+        let armedRunId = '';
         try {
           const r = await fetch(`${API}/restart`, {
             method: 'POST',
@@ -115,11 +123,36 @@ window.__ModuleLoader__.load({
           });
           const d = await r.json().catch(() => ({ ok: false, reason: '响应不是有效 JSON' }));
           if (!d.ok) { setRestarting(false); setConfirming(true); setError(d.reason || '重启脚本拉起失败'); return }
+          if (typeof d.runId === 'string' && d.runId.length > 0) armedRunId = d.runId;
         } catch (e) {
           /* 网络错误大概率是宿主已在退出；保持覆盖层，交给脚本收尾 */
           try { console.warn('[dsh-quick-restart] restart POST failed:', (e && e.message) || e) } catch (e2) { /* ignore */ }
+          return;
         }
-      }, []);
+        /* arm 成功 ≠ 一定会重启：宿主可能在任务中断确认框上被用户取消退出。
+         * 轮询 state（与 restart.sh 的 90 秒退出宽限对齐，留 5 秒余量）：
+         *   GET 失败     → 宿主退出中（正常路径），停轮询，保持覆盖层直到页面销毁；
+         *   runId 变化   → 新宿主已就绪，停轮询，页面即将被带回新地址/销毁；
+         *   95 秒仍连通且 runId 未变 → 重启被取消或退出失败，收起覆盖层并提示。 */
+        const startedAt = Date.now();
+        stopPoll();
+        pollTimer.current = setInterval(async () => {
+          if (Date.now() - startedAt > 95_000) {
+            stopPoll();
+            setRestarting(false);
+            setConfirming(true);
+            setError('95 秒内未检测到 DSH 退出：若你在任务中断确认框上点了取消，本次重启已自动中止；也可重试。');
+            return;
+          }
+          try {
+            const s = await fetch(`${API}/state`, { cache: 'no-store' });
+            const data = await s.json().catch(() => null);
+            if (data && armedRunId && data.runId && data.runId !== armedRunId) stopPoll();
+          } catch (e) {
+            stopPoll();
+          }
+        }, 3000);
+      }, [stopPoll]);
 
       const onClick = useCallback(() => {
         setError('');
