@@ -1,6 +1,12 @@
 # dsh-quick-restart · DSH 快速重启按钮
 
+[![npm](https://img.shields.io/npm/v/@summertig/dsh-quick-restart.svg)](https://www.npmjs.com/package/@summertig/dsh-quick-restart)
+[![npm downloads](https://img.shields.io/npm/dm/@summertig/dsh-quick-restart.svg)](https://www.npmjs.com/package/@summertig/dsh-quick-restart)
+[![license](https://img.shields.io/npm/l/@summertig/dsh-quick-restart.svg)](./LICENSE)
+
 DSH（DeepSeek Harness）会话头右上角的一键**完全重启**按钮：**完全退出 → 自动重新打开 → 自动把浏览器带回新地址**。改插件、改配置后需要重启生效时，不用再手动退出再打开。
+
+One-click full restart for DeepSeek Harness: quit gracefully, relaunch, and bring the browser back to the new random port — straight from the session header.
 
 ## 功能背景
 
@@ -10,6 +16,24 @@ DSH（DeepSeek Harness）会话头右上角的一键**完全重启**按钮：**�
   - Web UI 的 IPC 通道清单里没有 quit / relaunch 命令，重启逻辑全部锁在主进程内部。
 - **重启后浏览器地址必变**：desktop host 以 `--port 0` 启动 web server，端口每次启动随机且无持久化——重启完浏览器还停在旧地址上，只能手动去桌面窗口找新端口。因此「重启」必须自带「把浏览器带回新地址」的回连闭环。
 - **为什么做成独立插件而不是改宿主**：改 `app.asar` 会在下次升级时被整体覆盖；插件机制（host 半片 + client 半片）是被官方支持的扩展点，升级免疫。
+
+## 为什么选它
+
+「快速重启」是 DSH 社区的共性刚需——插件市场里同类按钮不止一家。本插件的不同之处：
+
+| 能力 | 本插件 | 一般同类实现 |
+| --- | --- | --- |
+| 重启后浏览器回连新地址 | 有：等待新宿主报出 runId，从状态文件取新端口自动打开 | 无：只做退出重开，浏览器停在旧地址，重启完还得自己去桌面窗口找新端口 |
+| 运行中任务保护 | 有：宿主 `sessions.list` 实时 running 位判定；判定异常时保守弹确认，绝不误杀 | 常见缺失：直接重启，运行中的工作被无提示中断 |
+| 重启过程托管 | 孤儿进程（detached + unref）托管全流程：宿主退出不影响收尾，优雅退出留 90 秒宽限 | 依赖临时任务/父进程，宿主一退就没人收尾 |
+| 重启被取消时的体验 | 取消即中止并恢复界面：轮询 state 判定 + 手动返回按钮 + 95 秒无人兜底 | 无此场景处理，覆盖层转圈卡死 |
+| 平台 | macOS（AppleScript 优雅退出） | 各家面向各自平台 |
+
+其他同类实现可对照 [awesome-dsh-plugin 市场](https://awesome-dsh-plugin.com/)（ui 分类）自行比较。
+
+## 安全
+
+1.0.5 起路由带访问校验：Host 必须是回环地址、带 Origin 的请求必须是本机源或宿主内嵌窗口源（`dsh-app://app`，与宿主自身对内部通道的校验同款思路）。浏览器里打开的第三方网页无法再探测/调用本插件路由；本机脚本（`curl`、`restart.sh`）不带 Origin，不受影响。被拒请求会写入 `~/.dsh/dsh-quick-restart-host.log` 便于诊断。
 
 ## 使用说明
 

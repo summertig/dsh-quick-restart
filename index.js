@@ -8,6 +8,10 @@
  *      POST restart          拉起包内 restart.sh 作为脱离进程组的孤儿进程（detached + unref），
  *                            脚本负责“优雅退出 → 等完全退出 → 重新打开 → 浏览器回连新地址”。
  *
+ * 访问控制（1.0.5 起）：路由带 Origin/Host 白名单校验——浏览器里打开的第三方网页无法再
+ *   探测/调用本插件路由（Origin 跨源请求必带且不可伪造）；与宿主自身对内部通道的
+ *   `headers.origin !== "dsh-app://app"` 校验同款思路。本机脚本（curl 等）不带 Origin，不受影响。
+ *
  * 约束（同 summer-req-board）：link: 安装运行时无法 import @deepseek-ai/*，一律 ctx.get(...)
  * 懒取；服务缺失时降级并在响应里如实说明，绝不抛未捕获异常。 */
 import { spawn } from 'node:child_process'
@@ -64,6 +68,46 @@ function readJsonBody(req, maxBytes = 20000) {
 function svcOf(ctx, n) {
   try { if (ctx[n] && typeof ctx[n] === 'object') return ctx[n] } catch { /* 忽略 */ }
   try { return typeof ctx.get === 'function' ? ctx.get(n) : undefined } catch { return undefined }
+}
+
+/* ---------- 访问校验（1.0.5 起） ----------
+ *
+ * 信任模型：Web 端口只监听本机回环、但端口可被本机进程探测，浏览器里打开的第三方网页
+ * 可借跨源请求触达（GET state 探测 / POST restart 骚扰式重启）。防护原则：
+ *   1. Host 头 hostname 必须是回环地址（127.0.0.1 / localhost / [::1]）—— 防公网域名
+ *      经 DNS rebinding 指到本机后以浏览器同源身份通行；
+ *   2. 带 Origin 的请求，Origin 必须是本机回环地址上的源，或宿主内嵌窗口源
+ *      `dsh-app://app`（宿主自身对内部通道用的就是这个判定）；
+ *   3. 不带 Origin 的请求（curl / restart 脚本 / 地址栏导航 / 同源 GET fetch）全部放行
+ *      ——跨源 POST 在浏览器侧强制带 Origin，无 Origin 的 POST 只可能来自非浏览器客户端。
+ * 被拒请求写宿主日志便于诊断误拦。导出纯函数以便离线单测。 */
+
+const LOCAL_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
+
+function hostnameOf(hostHeader) {
+  const value = String(hostHeader || '').trim().toLowerCase()
+  if (!value) return ''
+  /* [::1]:57101 形态先剥离端口再保留方括号；127.0.0.1:57101 直接剥端口 */
+  const bracket = value.match(/^\[(.+)\](?::\d+)?$/)
+  if (bracket) return `[${bracket[1]}]`
+  return value.replace(/:\d+$/, '')
+}
+
+function isLocalOrigin(origin) {
+  if (origin === 'dsh-app://app') return true
+  try {
+    const u = new URL(origin)
+    return LOCAL_HOSTNAMES.has(u.hostname.toLowerCase()) || LOCAL_HOSTNAMES.has(`[${u.hostname.toLowerCase()}]`)
+  } catch { return false }
+}
+
+/* 返回 null 表示可信；返回字符串为拒绝原因。headers 为 Node 惯例的小写键。 */
+export function requestTrustCheck(headers = {}) {
+  const hostName = hostnameOf(headers.host)
+  if (hostName && !LOCAL_HOSTNAMES.has(hostName)) return `host 不在回环白名单：${headers.host}`
+  const origin = String(headers.origin || '').trim()
+  if (origin && !isLocalOrigin(origin)) return `origin 不在回环白名单：${origin}`
+  return null
 }
 
 /* 写状态文件：runId 必写；port 尽力而为（webServer 未监听时为空，GET state 会自愈补写） */
@@ -144,6 +188,13 @@ export function apply(ctx) {
         const url = new URL(req.url || '/', 'http://dsh.invalid')
         const path = url.pathname
         const method = req.method || 'GET'
+        const headers = req.headers || {}
+        const untrusted = requestTrustCheck(headers)
+        if (untrusted !== null) {
+          trace('request DENIED', `${method} ${path} ${untrusted} ua=${String(headers['user-agent'] || '').slice(0, 120)}`)
+          json(res, 403, { ok: false, reason: `请求被访问校验拒绝（${untrusted}）` })
+          return
+        }
         trace('request', `${method} ${path}`)
         try {
           if (method === 'GET' && path === `${PREFIX}/state`) {

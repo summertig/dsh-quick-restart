@@ -2,6 +2,20 @@
 
 本文件记录 dsh-quick-restart 的全部版本变更（遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 约定）。
 
+## [1.0.5] - 2026-12-18
+
+### Security
+
+- 路由访问校验（回应市场扫描「HTTP 路由无访问检查」红线）：Host 头必须是回环地址（防 DNS rebinding）；带 Origin 的请求必须是本机源或宿主内嵌窗口源 `dsh-app://app`（与宿主自身对内部通道的 `headers.origin` 校验同款思路）——浏览器里打开的第三方网页无法再探测/调用本插件路由。不带 Origin 的本机客户端（curl、restart.sh、地址栏导航）不受影响；被拒请求 403 并写宿主日志。
+
+### Changed
+
+- `engines.dsh` 上界 `<0.3.0` → `<0.4.0`：DSH 0.3.0-rc 系实测可跑（rc.3 实机验证），0.3.0 正式版发布后依旧可装可用，不再被 incompatible-version 拦截。
+
+### Docs
+
+- README 增加版本/下载量徽章、「为什么选它」能力对比表与「安全」小节。
+
 ## [1.0.4] - 2026-12-13
 
 ### Added
