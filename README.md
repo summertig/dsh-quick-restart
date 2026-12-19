@@ -18,7 +18,7 @@ One-click full restart for DeepSeek Harness: quit gracefully, relaunch, and brin
 - **Cancellation-friendly**: cancel on the host's task-interruption dialog and the UI recovers instead of spinning forever (polled detection + a manual "go back" button + 95s fallback).
 - **Hardened routes** (1.0.5+): loopback Host/Origin allowlist, same idea as the host's own internal checks — third-party web pages cannot probe or call the restart endpoint.
 
-**Install** (desktop profile): add `"@summertig/dsh-quick-restart": "^1.0.5"` to the `dependencies` of `~/.dsh/profiles/desktop/package.json` and append `"@summertig/dsh-quick-restart"` to `dsh.profile.bundles`, then `cd ~/.dsh/profiles/desktop && pnpm install`, and restart DSH once. UI language follows your browser (English / 中文).
+**Install** (one line): `dsh plugin --profile desktop add @summertig/dsh-quick-restart` — replace `desktop` with your profile name, then restart DSH once. Manual install (for pinning an exact version): add `"@summertig/dsh-quick-restart": "^1.0.5"` to the `dependencies` of `~/.dsh/profiles/desktop/package.json` and append the name to `dsh.profile.bundles`, then `cd ~/.dsh/profiles/desktop && pnpm install`. UI language follows your browser (English / 中文).
 
 ## 功能背景
 
@@ -63,7 +63,15 @@ One-click full restart for DeepSeek Harness: quit gracefully, relaunch, and brin
 
 ### 安装（desktop profile）
 
-**从 npm 安装（推荐）**：
+**一键安装**：
+
+```sh
+dsh plugin --profile desktop add @summertig/dsh-quick-restart
+```
+
+（把 `desktop` 换成你实际使用的 profile 名；装完重启一次 DSH 生效。）
+
+**手动安装（npm，适合精确 pin 版本）**：
 
 1. `~/.dsh/profiles/desktop/package.json`：
    - dependencies 增加 `"@summertig/dsh-quick-restart": "^1.0.0"`；
@@ -95,3 +103,7 @@ zsh <本仓库路径>/restart.sh browser
 | `cordis.patch.yml` | Cordis bundle patch：把本插件插进 profile 的插件清单 |
 
 版本变更见 [CHANGELOG.md](./CHANGELOG.md)。
+
+---
+
+用得顺手？去 [GitHub 仓库](https://github.com/summertig/dsh-quick-restart) 点个 star，帮更多人发现它。 / Finding it useful? A star on [the GitHub repo](https://github.com/summertig/dsh-quick-restart) helps more people find it.
