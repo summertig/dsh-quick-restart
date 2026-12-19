@@ -61,10 +61,16 @@ else
   exit 1
 fi
 
-# desktop 内嵌场景：窗口由 Electron 单实例自动恢复，无需回连，到此结束
-if [ "$FROM" = "desktop" ]; then
+# desktop 内嵌场景：窗口由 Electron 单实例自动恢复。但若宿主半片告知浏览器近期在场
+# （混合用户：桌面工作 + 浏览器同开，1.0.7 起经 DSH_QUICK_RESTART_RECONNECT 传递），
+# 桌面触发的重启也带回浏览器回连，浏览器标签不再被留在死地址上。
+RECONNECT="${DSH_QUICK_RESTART_RECONNECT:-0}"
+if [ "$FROM" = "desktop" ] && [ "$RECONNECT" != "1" ]; then
   log "=== restart end (desktop, no browser reopen) ==="
   exit 0
+fi
+if [ "$FROM" = "desktop" ]; then
+  log "browser present recently (lastBrowserSeen window), desktop restart also reconnects browser"
 fi
 
 # 4) 等新会话就绪：重启后插件激活会重写状态文件，runId 必变（最长 60 秒）

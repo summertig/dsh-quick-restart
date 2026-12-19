@@ -28,6 +28,22 @@ const LOG_FILE = join(homedir(), '.dsh', 'dsh-quick-restart-host.log')
 /* 每次宿主进程启动必变（pid + 时刻），重启脚本据此判定新会话就绪 */
 const RUN_ID = `${process.pid}-${Date.now()}`
 
+/* ---------- 浏览器在场检测（1.0.7 起） ----------
+ *
+ * 场景：混合用户（桌面 App 工作中 + 浏览器同时开着 DSH 页面）从桌面点重启——
+ * 旧版判定 from=desktop 即跳过浏览器回连，浏览器标签页被留在死地址上。
+ * 机制：浏览器环境的 client 半片每 60 秒心跳一次 GET /state?client=browser 自报在场；
+ * 宿主半片记录 lastBrowserSeen，arm 重启时若 5 分钟内浏览器在场，即使 from=desktop
+ * 也经 env 嘱托 restart.sh 带回浏览器回连。纯桌面用户（从无浏览器访问）零打扰。 */
+let lastBrowserSeen = 0
+
+export const BROWSER_SEEN_WINDOW_MS = 300_000
+
+/* 纯函数：浏览器近期是否在场（导出供离线单测）。 */
+export function browserRecentlySeen(lastSeen, now = Date.now(), windowMs = BROWSER_SEEN_WINDOW_MS) {
+  return Number.isFinite(lastSeen) && lastSeen > 0 && now - lastSeen >= 0 && now - lastSeen < windowMs
+}
+
 function trace(tag, detail) {
   try {
     try {
@@ -121,6 +137,7 @@ function writeState(ctx) {
     port: port === '' ? null : port,
     protocol: ws?.protocol || 'http',
     startedAt: new Date().toISOString(),
+    browserSeenAt: lastBrowserSeen > 0 ? new Date(lastBrowserSeen).toISOString() : null,
   }
   try {
     mkdirSync(dirname(STATE_FILE), { recursive: true })
@@ -149,6 +166,7 @@ function armRestart(ctx, from) {
     trace('arm failed', `restart.sh 不存在，候选=${scriptCandidates().join(';')}`)
     return { ok: false, reason: `重启脚本缺失（已尝试 ${scriptCandidates().length} 个候选路径）` }
   }
+  const reconnectBrowser = from === 'browser' || browserRecentlySeen(lastBrowserSeen)
   try {
     const child = spawn('/bin/zsh', [script, from], {
       cwd: homedir(),
@@ -159,11 +177,12 @@ function armRestart(ctx, from) {
         USER: process.env.USER || '',
         PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
         DSH_QUICK_RESTART_FROM: from,
+        DSH_QUICK_RESTART_RECONNECT: reconnectBrowser ? '1' : '0',
       },
     })
     child.unref()
-    trace('restart armed', `from=${from} script=${script} orphanPid=${child.pid} runId=${RUN_ID}`)
-    return { ok: true, from, script, runId: RUN_ID }
+    trace('restart armed', `from=${from} reconnectBrowser=${reconnectBrowser} lastBrowserSeen=${lastBrowserSeen || 'never'} script=${script} orphanPid=${child.pid} runId=${RUN_ID}`)
+    return { ok: true, from, script, runId: RUN_ID, reconnectBrowser }
   } catch (e) {
     trace('arm failed', String((e && e.message) || e))
     return { ok: false, reason: String((e && e.message) || e) }
@@ -198,6 +217,9 @@ export function apply(ctx) {
         trace('request', `${method} ${path}`)
         try {
           if (method === 'GET' && path === `${PREFIX}/state`) {
+            if (url.searchParams.get('client') === 'browser') {
+              lastBrowserSeen = Date.now() /* 浏览器在场心跳（自报） */
+            }
             const record = writeState(ctx) /* 自愈：浏览器每次打开都刷新状态文件 */
             json(res, 200, { ok: true, ...record })
             return

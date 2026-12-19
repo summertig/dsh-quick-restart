@@ -2,6 +2,12 @@
 
 本文件记录 dsh-quick-restart 的全部版本变更（遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 约定）。
 
+## [1.0.7] - 2026-12-19
+
+### Added
+
+- 浏览器在场检测，混合用户重启不再丢浏览器：浏览器环境的前端每 60 秒心跳自报（`GET /state?client=browser`，加载即报）；宿主半片记录 `lastBrowserSeen`（state 文件新增 `browserSeenAt` 诊断字段），从桌面触发重启时若 5 分钟内浏览器在场，即使 `from=desktop` 也经 env 嘱托 restart.sh 带回浏览器回连——修复「桌面 App 点重启，同开的浏览器标签页被留在死地址」的混合场景缺口。纯桌面用户（从无浏览器访问）零打扰，行为不变。
+
 ## [1.0.6] - 2026-12-19
 
 ### Added

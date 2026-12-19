@@ -233,6 +233,20 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'sessions'],
       apply(ctx) {
+        /* ---------- 浏览器在场心跳（1.0.7 起） ----------
+         * 桌面内嵌环境（dsh-app:）不报；浏览器环境加载即报 + 每 60s 一次。
+         * 宿主半片据此在「桌面触发的重启」中也带回浏览器回连（5 分钟在场窗口）。 */
+        const isBrowserEnv = (() => { try { return location.protocol !== 'dsh-app:' } catch (e) { return true } })();
+        let heartbeatTimer = null;
+        if (isBrowserEnv) {
+          const beat = () => { try { fetch(`${API}/state?client=browser`, { cache: 'no-store' }).catch(() => {}) } catch (e) { /* ignore */ } };
+          beat();
+          heartbeatTimer = setInterval(beat, 60_000);
+        }
+        try { if (ctx.effect) ctx.effect(function () {
+          return () => { try { if (heartbeatTimer) clearInterval(heartbeatTimer) } catch (e) { /* ignore */ } }
+        }, 'dsh-quick-restart: browser heartbeat') } catch (e) { /* ignore */ }
+
         const slots = svcOf(ctx, 'slots');
         if (!slots || typeof slots.inject !== 'function' || typeof slots.register !== 'function') {
           try { console.error('[dsh-quick-restart] slots 服务不可用，按钮未注册') } catch (e) { /* ignore */ }
