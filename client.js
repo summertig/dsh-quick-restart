@@ -17,6 +17,45 @@ window.__ModuleLoader__.load({
 
     const API = '/dsh-quick-restart';
 
+    /* ---------- i18n：按浏览器语言自动中英切换（zh* → 中文，其余 → English） ---------- */
+    const TEXT = {
+      zh: {
+        btnTitle: '完全重启 DSH（退出后自动重开）',
+        btnAria: '完全重启 DSH',
+        slotLabel: '重启 DSH',
+        confirmTitle: '完全重启 DSH',
+        confirmBody: '将完全退出 DSH，再自动重新打开；正在运行的会话任务会被中断。',
+        confirmCancel: '取消',
+        confirmGo: '重启',
+        overlayTitle: 'DSH 正在重启…',
+        overlaySub: '完全退出后会自动重新打开，完成后将自动弹出 DSH 新窗口。',
+        overlayTip: '若在任务中断弹窗上点了取消，点下方按钮立即返回（95 秒后也会自动恢复）。',
+        overlayBack: '已在弹窗点了取消，返回',
+        errNotJson: '响应不是有效 JSON',
+        errArmFail: '重启脚本拉起失败',
+        errTimeout: '95 秒内未检测到 DSH 退出：若你在任务中断确认框上点了取消，本次重启已自动中止；也可重试。',
+        errCancelled: '已中止等待重启：若你在任务中断弹窗上点了取消，DSH 未退出，可重试或继续使用。',
+      },
+      en: {
+        btnTitle: 'Fully restart DSH (quit and relaunch)',
+        btnAria: 'Fully restart DSH',
+        slotLabel: 'Restart DSH',
+        confirmTitle: 'Fully restart DSH',
+        confirmBody: 'DSH will quit completely and relaunch automatically; running session tasks will be interrupted.',
+        confirmCancel: 'Cancel',
+        confirmGo: 'Restart',
+        overlayTitle: 'Restarting DSH…',
+        overlaySub: 'DSH will relaunch automatically after quitting; the browser is brought back to the new port when ready.',
+        overlayTip: 'If you cancelled on the task-interruption dialog, click below to return now (auto-recovers after 95s).',
+        overlayBack: 'Cancelled on the dialog, go back',
+        errNotJson: 'Response is not valid JSON',
+        errArmFail: 'Failed to launch the restart script',
+        errTimeout: 'DSH did not quit within 95s: if you cancelled on the task-interruption dialog, this restart was aborted; you can retry.',
+        errCancelled: 'Stopped waiting for restart: if you cancelled on the task-interruption dialog, DSH is still running; retry or continue working.',
+      },
+    };
+    const L = ((() => { try { return navigator.language || 'en' } catch (e) { return 'en' } })().toLowerCase().startsWith('zh') ? TEXT.zh : TEXT.en);
+
     const svcOf = (ctx, n) => {
       try { if (ctx[n] && typeof ctx[n] === 'object') return ctx[n] } catch (e) { /* ignore */ }
       try { return typeof ctx.get === 'function' ? ctx.get(n) : undefined } catch (e) { return undefined }
@@ -67,15 +106,14 @@ window.__ModuleLoader__.load({
     /* ---------- 确认弹层 ---------- */
     const ConfirmLayer = ({ onConfirm, onCancel, error }) =>
       h('div', { className: 'qr-mask', onClick: onCancel },
-        h('div', { className: 'qr-card', onClick: (e) => { try { e.stopPropagation() } catch (e2) { /* ignore */ } }, role: 'dialog', 'aria-modal': 'true', 'aria-label': '完全重启 DSH' },
-          h('p', { className: 'qr-card-title' }, '完全重启 DSH'),
+        h('div', { className: 'qr-card', onClick: (e) => { try { e.stopPropagation() } catch (e2) { /* ignore */ } }, role: 'dialog', 'aria-modal': 'true', 'aria-label': L.confirmTitle },
+          h('p', { className: 'qr-card-title' }, L.confirmTitle),
           error
             ? h('p', { className: 'qr-card-body is-error' }, error)
-            : h('p', { className: 'qr-card-body' },
-                '将完全退出 DSH，再自动重新打开；正在运行的会话任务会被中断。'),
+            : h('p', { className: 'qr-card-body' }, L.confirmBody),
           h('div', { className: 'qr-card-actions' },
-            h('button', { type: 'button', className: 'qr-btn qr-btn-ghost', onClick: onCancel }, '取消'),
-            h('button', { type: 'button', className: 'qr-btn qr-btn-primary', onClick: onConfirm, autoFocus: true }, '重启'),
+            h('button', { type: 'button', className: 'qr-btn qr-btn-ghost', onClick: onCancel }, L.confirmCancel),
+            h('button', { type: 'button', className: 'qr-btn qr-btn-primary', onClick: onConfirm, autoFocus: true }, L.confirmGo),
           ),
         ),
       );
@@ -84,11 +122,11 @@ window.__ModuleLoader__.load({
     const RestartOverlay = ({ onCancelWaiting }) =>
       h('div', { className: 'qr-overlay' },
         h('div', { className: 'qr-spinner' }),
-        h('p', { className: 'qr-overlay-title' }, 'DSH 正在重启…'),
-        h('p', { className: 'qr-overlay-sub' }, '完全退出后会自动重新打开，完成后将自动弹出 DSH 新窗口。'),
-        h('p', { className: 'qr-overlay-tip' }, '若在任务中断弹窗上点了取消，点下方按钮立即返回（95 秒后也会自动恢复）。'),
+        h('p', { className: 'qr-overlay-title' }, L.overlayTitle),
+        h('p', { className: 'qr-overlay-sub' }, L.overlaySub),
+        h('p', { className: 'qr-overlay-tip' }, L.overlayTip),
         onCancelWaiting
-          ? h('button', { type: 'button', className: 'qr-btn qr-btn-ghost qr-overlay-cancel', onClick: onCancelWaiting }, '已在弹窗点了取消，返回')
+          ? h('button', { type: 'button', className: 'qr-btn qr-btn-ghost qr-overlay-cancel', onClick: onCancelWaiting }, L.overlayBack)
           : null,
       );
 
@@ -125,8 +163,8 @@ window.__ModuleLoader__.load({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ client }),
           });
-          const d = await r.json().catch(() => ({ ok: false, reason: '响应不是有效 JSON' }));
-          if (!d.ok) { setRestarting(false); setConfirming(true); setError(d.reason || '重启脚本拉起失败'); return }
+          const d = await r.json().catch(() => ({ ok: false, reason: L.errNotJson }));
+          if (!d.ok) { setRestarting(false); setConfirming(true); setError(d.reason || L.errArmFail); return }
           if (typeof d.runId === 'string' && d.runId.length > 0) armedRunId = d.runId;
         } catch (e) {
           /* 网络错误大概率是宿主已在退出；保持覆盖层，交给脚本收尾 */
@@ -145,7 +183,7 @@ window.__ModuleLoader__.load({
             stopPoll();
             setRestarting(false);
             setConfirming(true);
-            setError('95 秒内未检测到 DSH 退出：若你在任务中断确认框上点了取消，本次重启已自动中止；也可重试。');
+            setError(L.errTimeout);
             return;
           }
           try {
@@ -162,7 +200,7 @@ window.__ModuleLoader__.load({
         stopPoll();
         setRestarting(false);
         setConfirming(true);
-        setError('已中止等待重启：若你在任务中断弹窗上点了取消，DSH 未退出，可重试或继续使用。');
+        setError(L.errCancelled);
       }, [stopPoll]);
 
       const onClick = useCallback(() => {
@@ -179,8 +217,8 @@ window.__ModuleLoader__.load({
         h('button', {
           type: 'button',
           className: 'qr-head-btn',
-          title: '完全重启 DSH（退出后自动重开）',
-          'aria-label': '完全重启 DSH',
+          title: L.btnTitle,
+          'aria-label': L.btnAria,
           onClick,
         },
           h(Icon, { paths: iconRestart.paths, size: 17 }),
@@ -218,7 +256,7 @@ window.__ModuleLoader__.load({
            * better-sidebar 同款用法；scope 为 session，仅在打开会话时渲染 */
           slots.inject('conversation.session.header.utilities', function () {
             return slots.register(
-               { name: 'conversation.session.header.utilities', id: 'dsh-quick-restart', order: -20, label: function () { return '重启 DSH' } },
+               { name: 'conversation.session.header.utilities', id: 'dsh-quick-restart', order: -20, label: function () { return L.slotLabel } },
               () => h(HeaderButton, { hasRunning }),
             );
           });

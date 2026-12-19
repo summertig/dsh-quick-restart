@@ -2,6 +2,17 @@
 
 本文件记录 dsh-quick-restart 的全部版本变更（遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 约定）。
 
+## [1.0.6] - 2026-12-19
+
+### Added
+
+- 界面国际化：按钮提示、确认弹层、重启覆盖层与错误文案按浏览器语言自动切换（`zh*` → 中文，其余 → English），中文用户零变化，国际用户全英文。
+- npm `description` 改双语（英文前置）；README 增加英文 Quick Start 与 Highlights（自动回连 / 任务保护 / 孤儿脚本 / 取消体验 / 路由加固）。
+
+### Changed
+
+- 宿主 403 拒绝提示改双语拼接（服务端无语言感知）。
+
 ## [1.0.5] - 2026-12-18
 
 ### Security

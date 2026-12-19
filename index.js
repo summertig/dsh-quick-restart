@@ -192,7 +192,7 @@ export function apply(ctx) {
         const untrusted = requestTrustCheck(headers)
         if (untrusted !== null) {
           trace('request DENIED', `${method} ${path} ${untrusted} ua=${String(headers['user-agent'] || '').slice(0, 120)}`)
-          json(res, 403, { ok: false, reason: `请求被访问校验拒绝（${untrusted}）` })
+          json(res, 403, { ok: false, reason: `请求被访问校验拒绝（Request rejected by access check）：${untrusted}` })
           return
         }
         trace('request', `${method} ${path}`)

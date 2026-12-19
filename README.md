@@ -8,6 +8,18 @@ DSH（DeepSeek Harness）会话头右上角的一键**完全重启**按钮：**�
 
 One-click full restart for DeepSeek Harness: quit gracefully, relaunch, and bring the browser back to the new random port — straight from the session header.
 
+## Quick Start (English)
+
+**What**: a restart button in the session header that fully quits DSH, relaunches it, and brings your browser back to the new random port.
+
+- **Auto-reconnect**: DSH's web port changes on every launch; the plugin waits for the new host to report ready and reopens the new URL — no manual port hunting after restart.
+- **Task-safe**: checks live running state via the host; asks for confirmation only when a session task is running, and fails conservative (asks) rather than silently killing work.
+- **Orphan-script hosted**: the restart is carried out by a detached process, so it completes cleanly even as the host quits; graceful quit with a 90s window.
+- **Cancellation-friendly**: cancel on the host's task-interruption dialog and the UI recovers instead of spinning forever (polled detection + a manual "go back" button + 95s fallback).
+- **Hardened routes** (1.0.5+): loopback Host/Origin allowlist, same idea as the host's own internal checks — third-party web pages cannot probe or call the restart endpoint.
+
+**Install** (desktop profile): add `"@summertig/dsh-quick-restart": "^1.0.5"` to the `dependencies` of `~/.dsh/profiles/desktop/package.json` and append `"@summertig/dsh-quick-restart"` to `dsh.profile.bundles`, then `cd ~/.dsh/profiles/desktop && pnpm install`, and restart DSH once. UI language follows your browser (English / 中文).
+
 ## 功能背景
 
 - **高频重启的现实痛点**：DSH 插件以 `pnpm link` 装进 profile，任何插件/配置改动都要「完全关闭再打开」才生效；改得勤的时候一天重启十几次，手动退出→打开→找回标签页非常磨人。
