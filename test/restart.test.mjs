@@ -264,3 +264,16 @@ test('browserRecentlySeen: 5 分钟窗口边界（真实量级时间戳）', () 
   assert.equal(browserRecentlySeen(now + 5000, now), false)        /* 未来时钟跳变防护 */
   assert.equal(browserRecentlySeen(NaN, now), false)
 })
+
+/* ---------- entryUrl 选择纯函数（0.3.0 token 鉴权适配） ---------- */
+
+test('selectEntryUrl: 选带 token 的 entry，无 token/空数组/异常输入返回空串', async () => {
+  const { selectEntryUrl } = await import('../index.js')
+  assert.equal(selectEntryUrl([{ label: 'dsh web', url: 'http://127.0.0.1:6001/?token=abc', open: true }]), 'http://127.0.0.1:6001/?token=abc')
+  assert.equal(selectEntryUrl([{ label: 'x', url: 'http://127.0.0.1:6001/' }]), '')
+  assert.equal(selectEntryUrl([]), '')
+  assert.equal(selectEntryUrl(null), '')
+  assert.equal(selectEntryUrl([{ url: null }]), '')
+  /* 多 entry 时选含 token 的那条 */
+  assert.equal(selectEntryUrl([{ url: 'http://a/' }, { url: 'http://b/?token=t1' }]), 'http://b/?token=t1')
+})

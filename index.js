@@ -39,9 +39,35 @@ let lastBrowserSeen = 0
 
 /* DSH 0.3.0 起浏览器 GUI 带 token 鉴权：launch token 每次进程启动随机，签名 cookie 绑定
  * host:port（authority）——端口随机变化后旧 cookie 必失效，回连必须带新进程的 token。
- * web-app 在全部插件加载完成后 emit "webserver/entry-url"，token 插件往 entries 里 push
- * 带本进程 launch token 的完整 URL；我们截获并落盘，restart.js 回连时优先使用（1.0.8）。 */
+ * 拿 token URL 的公开通道是 "webserver/entry-url" 事件：token 插件监听并向 entries push
+ * 带 launch token 的完整 URL。desktop host 无 loader 服务，web-app 的启动广播在自身
+ * apply 内同步 emit（早于本插件加载，收听不到）；但该事件可同步重入触发（宿主
+ * remote-connection 的 tokenLoginUrl 即此用法）——本插件 apply 时 token 插件必已就绪，
+ * 主动 emit 一次即可取到；广播事件仍保留监听作补充（幂等）。 */
 let entryUrl = ''
+
+/** 从 entries 里选带 token 的入口 URL（纯函数，导出供单测）。 */
+export function selectEntryUrl(entries) {
+  if (!Array.isArray(entries)) return ''
+  const hit = entries.find((e) => e && typeof e.url === 'string' && e.url.includes('token='))
+  return hit ? hit.url : ''
+}
+
+/** 主动同步触发 entry-url 事件取带 token 的入口 URL（时机自主，不依赖启动广播）。 */
+function fetchEntryUrl(ctx) {
+  try {
+    const ws = svcOf(ctx, 'webServer')
+    if (!ws || typeof ws.getOrigin !== 'function' || typeof ctx.emit !== 'function') return ''
+    const entries = []
+    ctx.emit(ws, 'webserver/entry-url', ws.getOrigin(), entries)
+    const url = selectEntryUrl(entries)
+    if (url) trace('entry url fetched', `via re-entrant emit (${url.replace(/token=[^&]+/, 'token=***')})`)
+    return url
+  } catch (e) {
+    trace('entry-url fetch failed', String((e && e.message) || e))
+    return ''
+  }
+}
 
 export const BROWSER_SEEN_WINDOW_MS = 300_000
 
@@ -132,10 +158,14 @@ export function requestTrustCheck(headers = {}) {
   return null
 }
 
-/* 写状态文件：runId 必写；port 尽力而为（webServer 未监听时为空，GET state 会自愈补写） */
+/* 写状态文件：runId 必写；port 尽力而为（webServer 未监听时为空，GET state 会自愈补写）。
+ * entryUrl 每次 writeState 都尝试刷新（apply 时取一次 + GET state 心跳自愈重取，幂等；
+ * 老 DSH 无 token 插件时为空，回连退回裸端口 URL）。 */
 function writeState(ctx) {
   const ws = svcOf(ctx, 'webServer')
   const port = Number.isSafeInteger(ws?.port) ? ws.port : ''
+  const fetched = fetchEntryUrl(ctx)
+  if (fetched) entryUrl = fetched
   const record = {
     app: APP_NAME,
     runId: RUN_ID,
