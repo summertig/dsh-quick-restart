@@ -53,18 +53,37 @@ export function selectEntryUrl(entries) {
   return hit ? hit.url : ''
 }
 
-/** 主动同步触发 entry-url 事件取带 token 的入口 URL（时机自主，不依赖启动广播）。 */
+/** 主动同步触发 entry-url 事件取带 token 的入口 URL（时机自主，不依赖启动广播）。
+ *  全分支打 trace——任何失败形态都可在 host log 定位（1.0.9 起不再有静默路径）。 */
 function fetchEntryUrl(ctx) {
+  const ws = svcOf(ctx, 'webServer')
+  const problems = []
+  if (!ws) problems.push('webServer-service-missing')
+  else if (typeof ws.getOrigin !== 'function') problems.push('getOrigin-not-a-function')
+  if (typeof ctx.emit !== 'function') problems.push('ctx.emit-not-a-function')
+  if (problems.length > 0) {
+    trace('entry url unavailable', problems.join(','))
+    return ''
+  }
+  let origin = ''
   try {
-    const ws = svcOf(ctx, 'webServer')
-    if (!ws || typeof ws.getOrigin !== 'function' || typeof ctx.emit !== 'function') return ''
-    const entries = []
-    ctx.emit(ws, 'webserver/entry-url', ws.getOrigin(), entries)
-    const url = selectEntryUrl(entries)
-    if (url) trace('entry url fetched', `via re-entrant emit (${url.replace(/token=[^&]+/, 'token=***')})`)
-    return url
+    origin = ws.getOrigin()
   } catch (e) {
-    trace('entry-url fetch failed', String((e && e.message) || e))
+    trace('entry url unavailable', `getOrigin threw: ${String((e && e.message) || e)}`)
+    return ''
+  }
+  try {
+    const entries = []
+    ctx.emit(ws, 'webserver/entry-url', origin, entries)
+    const url = selectEntryUrl(entries)
+    if (url) {
+      trace('entry url fetched', `via re-entrant emit (${url.replace(/token=[^&]+/, 'token=***')})`)
+      return url
+    }
+    trace('entry url unavailable', `emit delivered ${entries.length} entries, none carries a token`)
+    return ''
+  } catch (e) {
+    trace('entry url unavailable', `emit threw: ${String((e && e.message) || e)}`)
     return ''
   }
 }
