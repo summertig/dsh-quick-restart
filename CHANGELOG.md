@@ -2,6 +2,23 @@
 
 本文件记录 dsh-quick-restart 的全部版本变更（遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 约定）。
 
+## [1.0.8] - 2026-12-23
+
+### Added
+
+- **Windows 与 Linux 支持**：restart.sh（zsh/macOS 专属）重写为跨平台 restart.js——宿主半片改以 `ELECTRON_RUN_AS_NODE` 模式经 `process.execPath` 拉起脚本，一份逻辑三平台跑。Windows 动作：不带 `/F` 的 `taskkill` 优雅退出（向 GUI 发 WM_CLOSE，与 macOS osascript quit 同语义，有任务确认弹窗时不误杀、轮询超时后放弃）、`tasklist` 存活检测、启动优先取状态文件 `appPath`（宿主 activate 时写入的 `process.execPath`，App 装在任意盘符都找得到）、electron-builder 惯例候选路径兜底、`cmd start` 开浏览器；Linux：`pkill`/`ps`/`xdg-open` 尽力而为。命令一律绝对路径（System32 等），不依赖用户 PATH。relaunch 前剔除继承的 `ELECTRON_RUN_AS_NODE`（防 App 以纯 node 模式启动无 GUI）。通知仅 macOS 保留（osascript），win/linux 降级为日志。
+- 单元测试 20 项（`node --test test/`）：三平台命令构造、状态文件读写、relaunch 目标解析（appPath 优先/候选兜底）、run() 全流程七分支（主线回连/desktop 不回连/混合回连/退出失败/超时不杀/relaunch 失败/新会话超时）、访问校验与浏览器在场纯函数。
+- GitHub Actions CI（`.github/workflows/ci.yml`）：windows / macos / ubuntu 三平台矩阵跑单测，Windows 额外真机冒烟（真实执行 tasklist / taskkill / cmd start 验证参数被系统接受）；Windows 无 DSH 桌面 App 的全链路闭环由 CI 冒烟 + 单测分支覆盖兜底，后续以真实用户反馈校准。
+- 状态文件新增 `appPath` 字段（宿主可执行文件路径，供重启脚本 relaunch 与诊断）。
+
+### Changed
+
+- 宿主半片 `POST /restart` 拉起方式：`/bin/zsh restart.sh` → `process.execPath restart.js`（detached + unref 语义不变；env 最小集按平台补 `SystemRoot`）。
+
+### 修复动机
+
+同类插件里 `dsh-restart`/`dsh-restart-now` 等已覆盖 Windows 用户，本插件此前仅 macOS——周下载已居同类第一，Windows 是最后一个明显短板。
+
 ## [1.0.7] - 2026-12-19
 
 ### Added

@@ -39,13 +39,13 @@ One-click full restart for DeepSeek Harness: quit gracefully, relaunch, and brin
 | 运行中任务保护 | 有：宿主 `sessions.list` 实时 running 位判定；判定异常时保守弹确认，绝不误杀 | 常见缺失：直接重启，运行中的工作被无提示中断 |
 | 重启过程托管 | 孤儿进程（detached + unref）托管全流程：宿主退出不影响收尾，优雅退出留 90 秒宽限 | 依赖临时任务/父进程，宿主一退就没人收尾 |
 | 重启被取消时的体验 | 取消即中止并恢复界面：轮询 state 判定 + 手动返回按钮 + 95 秒无人兜底 | 无此场景处理，覆盖层转圈卡死 |
-| 平台 | macOS（AppleScript 优雅退出） | 各家面向各自平台 |
+| 平台 | macOS（AppleScript 优雅退出）+ **Windows**（taskkill 不带 /F 发 WM_CLOSE，同语义优雅退出）+ Linux（尽力而为）；重启脚本为跨平台 Node 单文件，系统命令一律绝对路径不依赖用户 PATH；CI 三平台矩阵守底 | 各家面向各自平台 |
 
 其他同类实现可对照 [awesome-dsh-plugin 市场](https://awesome-dsh-plugin.com/)（ui 分类）自行比较。
 
 ## 安全
 
-1.0.5 起路由带访问校验：Host 必须是回环地址、带 Origin 的请求必须是本机源或宿主内嵌窗口源（`dsh-app://app`，与宿主自身对内部通道的校验同款思路）。浏览器里打开的第三方网页无法再探测/调用本插件路由；本机脚本（`curl`、`restart.sh`）不带 Origin，不受影响。被拒请求会写入 `~/.dsh/dsh-quick-restart-host.log` 便于诊断。
+1.0.5 起路由带访问校验：Host 必须是回环地址、带 Origin 的请求必须是本机源或宿主内嵌窗口源（`dsh-app://app`，与宿主自身对内部通道的校验同款思路）。浏览器里打开的第三方网页无法再探测/调用本插件路由；本机脚本（`curl`、`restart.js`）不带 Origin，不受影响。被拒请求会写入 `~/.dsh/dsh-quick-restart-host.log` 便于诊断。
 
 ## 使用说明
 

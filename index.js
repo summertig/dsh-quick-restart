@@ -134,6 +134,8 @@ function writeState(ctx) {
     app: APP_NAME,
     runId: RUN_ID,
     pid: process.pid,
+    /* 宿主可执行文件绝对路径（Windows 重启脚本据此 relaunch，用户装在任意盘符都找得到） */
+    appPath: process.execPath || null,
     port: port === '' ? null : port,
     protocol: ws?.protocol || 'http',
     startedAt: new Date().toISOString(),
@@ -150,13 +152,13 @@ function writeState(ctx) {
   }
 }
 
-/* 包内 restart.sh 的定位：import.meta.url 在 ESM 下通常已是真实路径；再兜底 profile
+/* 包内 restart.js 的定位：import.meta.url 在 ESM 下通常已是真实路径；再兜底 profile
  * 安装位置（pnpm link 目标），与 summer-req-board 的目录兜底策略一致。 */
 function scriptCandidates() {
   const here = dirname(fileURLToPath(import.meta.url))
   return [
-    join(here, 'restart.sh'),
-    join(homedir(), '.dsh', 'profiles', 'desktop', 'node_modules', '@summertig', 'dsh-quick-restart', 'restart.sh'),
+    join(here, 'restart.js'),
+    join(homedir(), '.dsh', 'profiles', 'desktop', 'node_modules', '@summertig', 'dsh-quick-restart', 'restart.js'),
   ]
 }
 
@@ -168,14 +170,18 @@ function armRestart(ctx, from) {
   }
   const reconnectBrowser = from === 'browser' || browserRecentlySeen(lastBrowserSeen)
   try {
-    const child = spawn('/bin/zsh', [script, from], {
+    /* 1.0.8 起重启脚本为跨平台 Node 脚本：宿主是 Electron，须以 ELECTRON_RUN_AS_NODE
+     * 让 process.execPath 表现为纯 node 解释器；不依赖 /bin/zsh（Windows 没有）。
+     * env 给最小集：HOME（win 也会被自动补 USERPROFILE 逻辑用不到，脚本自己兜底）、
+     * SystemRoot（win spawn 系统命令必需）、自定义两个嘱托变量。 */
+    const child = spawn(process.execPath, [script, from], {
       cwd: homedir(),
       detached: true,
       stdio: 'ignore',
       env: {
+        ELECTRON_RUN_AS_NODE: '1',
         HOME: process.env.HOME || homedir(),
-        USER: process.env.USER || '',
-        PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+        ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot || 'C:\\Windows' } : {}),
         DSH_QUICK_RESTART_FROM: from,
         DSH_QUICK_RESTART_RECONNECT: reconnectBrowser ? '1' : '0',
       },
