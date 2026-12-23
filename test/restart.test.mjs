@@ -4,6 +4,7 @@
  * （fake actions 注入 + 可注入时钟，毫秒级跑完各超时分支）、访问校验纯函数。 */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,13 +22,15 @@ test.after(() => rmSync(tmp, { recursive: true, force: true }))
 
 /* ---------- 平台命令构造 ---------- */
 
-test('aliveCommand: win32 走 tasklist 过滤 exe，posix 走 ps ucomm', () => {
+test('aliveCommand: win32 走 tasklist 过滤 exe，darwin 走 /bin/ps，linux 走 /usr/bin/ps', () => {
   const w = aliveCommand('win32')
   assert.equal(w.file, system32('tasklist.exe'))
   assert.deepEqual(w.args, ['/FI', 'IMAGENAME eq DeepSeek Harness.exe', '/FO', 'CSV', '/NH'])
   const m = aliveCommand('darwin')
-  assert.equal(m.file, '/usr/bin/ps')
+  assert.equal(m.file, '/bin/ps', 'macOS 的 ps 在 /bin/ps（/usr/bin/ps 不存在）')
   assert.deepEqual(m.args, ['ax', '-o', 'ucomm='])
+  const l = aliveCommand('linux')
+  assert.equal(l.file, '/usr/bin/ps')
 })
 
 test('quitCommand: win32 taskkill 不带 /F（发 WM_CLOSE 优雅退出）', () => {
@@ -207,6 +210,12 @@ test('run: DSH 本来就没跑——跳过退出直接重启', async () => {
 test('platformActions.dshAlive: 进程不在时安全返回 false（本平台真实调用）', () => {
   const a = platformActions()
   assert.equal(typeof a.dshAlive(), 'boolean')
+})
+
+test('防回归：本平台存活检测命令文件必须真实存在且可执行', () => {
+  const cmd = aliveCommand(process.platform)
+  const r = spawnSync(cmd.file, cmd.args, { encoding: 'utf8' })
+  assert.ok(!r.error, `${cmd.file} 不可执行：${r.error?.message || ''}——命令路径改错会让 dshAlive 永远 false（1.0.8 首测教训）`)
 })
 
 /* ---------- index.js 纯函数 ---------- */

@@ -56,9 +56,11 @@ export function system32(file) {
   return join(root, 'System32', file)
 }
 
-/** 各平台「存活检测命令」构造：返回 {file, args} 供 spawnSync。 */
+/** 各平台「存活检测命令」构造：返回 {file, args} 供 spawnSync。
+ *  macOS 的 ps 在 /bin/ps（/usr/bin/ps 不存在——1.0.8 首测踩过）；linux 普遍 /usr/bin/ps。 */
 export function aliveCommand(platform) {
   if (platform === 'win32') return { file: system32('tasklist.exe'), args: ['/FI', `IMAGENAME eq ${WIN_EXE}`, '/FO', 'CSV', '/NH'] }
+  if (platform === 'darwin') return { file: '/bin/ps', args: ['ax', '-o', 'ucomm='] }
   return { file: '/usr/bin/ps', args: ['ax', '-o', 'ucomm='] }
 }
 
