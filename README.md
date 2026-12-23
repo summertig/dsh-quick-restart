@@ -4,16 +4,16 @@
 [![npm downloads](https://img.shields.io/npm/dm/@summertig/dsh-quick-restart.svg)](https://www.npmjs.com/package/@summertig/dsh-quick-restart)
 [![license](https://img.shields.io/npm/l/@summertig/dsh-quick-restart.svg)](./LICENSE)
 
-DSH（DeepSeek Harness）会话头右上角的一键**完全重启**按钮：**完全退出 → 自动重新打开 → 自动把浏览器带回新地址**。改插件、改配置后需要重启生效时，不用再手动退出再打开。
+DSH（DeepSeek Harness）会话头右上角的一键**完全重启**按钮：**优雅退出 → 自动重开 → 桌面窗口自动恢复**。改插件、改配置后需要重启生效时，不用再手动退出再打开；有任务在跑会先确认，绝不静默中断。支持 macOS / Windows / Linux。
 
 One-click full restart for DeepSeek Harness: quit gracefully, relaunch, and bring the browser back to the new random port — straight from the session header.
 
 ## Quick Start (English)
 
-**What**: a restart button in the session header that fully quits DSH, relaunches it, and brings your browser back to the new random port.
+**What**: a restart button in the session header that fully quits DSH, relaunches it, and restores your desktop window — with task-safe confirmation before interrupting running work.
 
-- **Auto-reconnect**: DSH's web port changes on every launch; the plugin waits for the new host to report ready and reopens the new URL — no manual port hunting after restart.
 - **Task-safe**: checks live running state via the host; asks for confirmation only when a session task is running, and fails conservative (asks) rather than silently killing work.
+- **Cross-platform**: macOS / Windows / Linux, one cross-platform Node script, CI matrix on all three OSes.
 - **Orphan-script hosted**: the restart is carried out by a detached process, so it completes cleanly even as the host quits; graceful quit with a 90s window.
 - **Cancellation-friendly**: cancel on the host's task-interruption dialog and the UI recovers instead of spinning forever (polled detection + a manual "go back" button + 95s fallback).
 - **Hardened routes** (1.0.5+): loopback Host/Origin allowlist, same idea as the host's own internal checks — third-party web pages cannot probe or call the restart endpoint.
@@ -28,11 +28,13 @@ One-click full restart for DeepSeek Harness: quit gracefully, relaunch, and brin
 
 | 能力 | 本插件 | 同类常见实现 |
 | --- | --- | --- |
-| 浏览器回连新地址 | ✅ 自动带回（桌面混合场景也带回） | ❌ 停留在旧地址 |
 | 运行中任务保护 | ✅ 先确认再重启，判定异常时保守处理 | 常缺失：直接重启 |
 | 重启过程托管 | ✅ 孤儿进程收尾，90 秒优雅退出宽限 | 依赖父进程，宿主退出即失联 |
 | 取消体验 | ✅ 界面自动恢复，不转圈卡死 | 无处理 |
 | 平台 | macOS / Windows / Linux（CI 三平台守底） | 多为单平台 |
+| 浏览器回连（次要场景¹） | ✅ DSH 0.2.x 自动登录带回；0.3.0+ 不弹 401 空页、降级为通知 | ❌ 停留在旧地址 |
+
+> ¹ 桌面 App 主用法是内嵌窗口（重启后 Electron 自动恢复，无需浏览器）；浏览器回连服务的是浏览器重度用户。DSH 0.3.0+ 宿主未向插件开放 token 入口（事件隔离），该场景暂不可用并如实声明，详见 CHANGELOG Known Issues。
 
 其他同类实现可对照 [awesome-dsh-plugin 市场](https://awesome-dsh-plugin.com/)（ui 分类）自行比较。
 
@@ -46,7 +48,7 @@ One-click full restart for DeepSeek Harness: quit gracefully, relaunch, and brin
 
 - **位置**：会话标题栏右侧工具区，悬停提示「完全重启 DSH」，仅在打开会话时渲染。
 - **有任务正在运行** → 弹确认层，确认后才重启；**无任务** → 直接重启；判定异常时保守弹确认，绝不误杀。
-- **重启全程**：覆盖层提示「DSH 正在重启…」，由脱离进程组的孤儿脚本完成——优雅退出（90 秒宽限）→ 等待完全退出 → 重新启动 → 自动把浏览器带回新地址；桌面窗口由 Electron 单实例自动恢复，取消后界面自动恢复不卡死。
+- **重启全程**：覆盖层提示「DSH 正在重启…」，由脱离进程组的孤儿脚本完成——优雅退出（90 秒宽限）→ 等待完全退出 → 重新启动；桌面窗口由 Electron 单实例自动恢复，取消后界面自动恢复不卡死。浏览器用户（次要场景）：DSH 0.2.x 自动登录带回新地址，0.3.0+ 暂不可用（见对比表脚注）。
 
 ### 安装（desktop profile）
 

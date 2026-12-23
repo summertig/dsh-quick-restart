@@ -1,7 +1,7 @@
 {
   "name": "@summertig/dsh-quick-restart",
   "version": "1.0.9",
-  "description": "One-click full restart for DSH (DeepSeek Harness): quit, relaunch, and bring the browser back to the new random port. Task-safe. 会话头一键完全重启 DSH：退出自动重开，浏览器自动回连新地址（DSH 0.2.x 含自动登录），任务运行中先确认。",
+  "description": "One-click full restart for DSH (DeepSeek Harness): graceful quit, relaunch, desktop window restored; asks before interrupting running tasks. macOS / Windows / Linux. 会话头一键完全重启 DSH：优雅退出自动重开、桌面窗口恢复，任务运行中先确认，三平台支持。",
   "license": "MIT",
   "author": "summertig",
   "keywords": [
