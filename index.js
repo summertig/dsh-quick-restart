@@ -49,6 +49,11 @@ let entryUrl = ''
 /* connection 服务经运行时注入后由 apply 的 inject 回调存到这里（0.2.x 专用通道）。 */
 let ctxInjectedConnection = null
 
+/* token 登录三态（writeState 落盘，restart.js 据此决定回连行为）：
+ *   'legacy' 初始；connection 注入且拿到带 token URL → 'ok'；
+ *   connection 注入但无 authenticatedUrl（DSH 0.3.0+ 移除）→ 'unavailable'。 */
+let tokenLogin = 'legacy'
+
 /** 从 entries 里选带 token 的入口 URL（纯函数，导出供单测）。 */
 export function selectEntryUrl(entries) {
   if (!Array.isArray(entries)) return ''
@@ -89,6 +94,7 @@ function fetchEntryUrl(ctx) {
     try {
       const url = conn.authenticatedUrl(origin)
       if (typeof url === 'string' && url.includes('token=')) {
+        tokenLogin = 'ok'
         trace('entry url fetched', `via connection.authenticatedUrl (${url.replace(/token=[^&]+/, 'token=***')})`)
         return url
       }
@@ -96,6 +102,10 @@ function fetchEntryUrl(ctx) {
     } catch (e) {
       trace('entry url unavailable', `connection.authenticatedUrl threw: ${String((e && e.message) || e)}`)
     }
+  } else if (ctxInjectedConnection) {
+    /* connection 服务已注入但没有 authenticatedUrl：DSH 0.3.0+ 移除了该方法——
+     * 裸地址回连必 401，restart.js 依 tokenLogin=unavailable 跳过弹浏览器 */
+    tokenLogin = 'unavailable'
   }
   /* ② 0.3.x：entry-url 事件重入 emit */
   if (typeof ctx.emit !== 'function') {
@@ -261,6 +271,12 @@ function writeState(ctx) {
     /* 带本进程 launch token 的完整入口 URL（entry-url 事件到达后非空；老 DSH 无此事件则为空，
      * restart.js 退回裸端口 URL——同 1.0.7 行为） */
     entryUrl: entryUrl || null,
+    /* token 登录三态（restart.js 据此决定弹不弹浏览器）：
+     *   ok          已拿到带 token 入口（0.2.x connection 通道）——弹开自动登录；
+     *   unavailable 宿主有 token 鉴权但插件层拿不到入口（DSH 0.3.0+ 事件隔离）——裸地址必
+     *              401，弹开纯打扰，restart.js 不弹、仅通知；
+     *   legacy      老宿主无 token 鉴权（无 connection 服务）——裸地址直接进，保留 1.0.7 行为。 */
+    tokenLogin,
   }
   try {
     mkdirSync(dirname(STATE_FILE), { recursive: true })

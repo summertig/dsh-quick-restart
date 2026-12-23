@@ -252,13 +252,28 @@ export async function run(opts = {}) {
     await sleep(READY_POLL_MS)
   }
 
-  /* 5) 浏览器回连新地址：DSH 0.3.0 起必须带新进程 launch token（签名 cookie 绑定旧端口
-   *    authority 已失效，裸地址 401）。entryUrl 由宿主半片从 webserver/entry-url 事件截获落盘；
-   *    缺失（老 DSH / 事件未达）退回裸端口 URL，行为同 1.0.7。 */
-  if (newRun && (newPort || readField(stateFile, 'entryUrl'))) {
-    const url = readField(stateFile, 'entryUrl') || `http://127.0.0.1:${newPort}`
+  /* 5) 浏览器回连新地址。三态（状态文件 tokenLogin 由宿主半片探测落盘）：
+   *    ok          → entryUrl 带 token，弹开自动登录（0.2.x connection 通道）；
+   *    unavailable → DSH 0.3.0+：裸地址必 401，弹开纯打扰——不弹，通知说明；
+   *    legacy/空   → 老 DSH 无 token 鉴权，裸地址直接进——保留 1.0.7 行为。 */
+  const entryUrl = readField(stateFile, 'entryUrl')
+  const tokenLogin = readField(stateFile, 'tokenLogin')
+  if (newRun && (newPort || entryUrl)) {
+    const url = entryUrl || `http://127.0.0.1:${newPort}`
+    if (entryUrl) {
+      actions.openBrowser(url)
+      log(`browser reopened at ${url.replace(/token=[^&]+/, 'token=***')}`)
+      log('=== restart end ===')
+      return { ok: true, reconnected: true, url }
+    }
+    if (tokenLogin === 'unavailable') {
+      actions.notify('重启完成，桌面窗口已恢复；DSH 0.3.0 浏览器自动登录暂不可用，浏览器用户请从桌面窗口进入')
+      log('browser NOT reopened (token login unavailable on this host; bare URL would 401)')
+      log('=== restart end ===')
+      return { ok: true, reconnected: false }
+    }
     actions.openBrowser(url)
-    log(`browser reopened at ${url.replace(/token=[^&]+/, 'token=***')}`)
+    log(`browser reopened at ${url}`)
     log('=== restart end ===')
     return { ok: true, reconnected: true, url }
   }

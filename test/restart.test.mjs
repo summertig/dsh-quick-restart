@@ -220,6 +220,20 @@ test('run: entryUrl 缺失时退回裸端口 URL（老 DSH 兼容，行为同 1.
   assert.equal(a.calls.opens[0], `http://127.0.0.1:${readField(stateFile, 'port')}`)
 })
 
+test('run: tokenLogin=unavailable（DSH 0.3.0+）不弹浏览器——裸地址必 401，弹开纯打扰', async () => {
+  const a = fakeActions()
+  a.relaunchApp = (file) => {
+    a.calls.relaunch += 1
+    setState({ runId: `run-${a.calls.relaunch}`, port: 63929, tokenLogin: 'unavailable' })
+    return { ok: true }
+  }
+  setState({ runId: 'old', port: 5275 })
+  const r = await run({ ...opts(), actions: a, from: 'browser' })
+  assert.deepEqual(r, { ok: true, reconnected: false })
+  assert.equal(a.calls.opens.length, 0, '0.3.0 拿不到 token 时不得弹浏览器')
+  assert.ok(a.calls.notify.some((m) => m.includes('0.3.0')))
+})
+
 test('run: DSH 本来就没跑——跳过退出直接重启', async () => {
   const a = fakeActions()
   a.setAlive(false)
