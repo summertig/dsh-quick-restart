@@ -4,7 +4,7 @@
 [![npm downloads](https://img.shields.io/npm/dm/@summertig/dsh-quick-restart.svg)](https://www.npmjs.com/package/@summertig/dsh-quick-restart)
 [![license](https://img.shields.io/npm/l/@summertig/dsh-quick-restart.svg)](./LICENSE)
 
-DSH（DeepSeek Harness）会话头右上角的一键**完全重启**按钮：**优雅退出 → 自动重开 → 桌面窗口自动恢复**。改插件、改配置后需要重启生效时，不用再手动退出再打开；有任务在跑会先确认，绝不静默中断。支持 macOS / Windows / Linux。
+DSH（DeepSeek Harness）会话头右上角的一键**完全重启**按钮：**优雅退出 → 自动重开 → 桌面窗口自动恢复**。改插件、改配置后需要重启生效时，不用再手动退出再打开；有任务在跑会先确认，绝不静默中断。支持 macOS 与 Windows 桌面端。
 
 One-click full restart for DeepSeek Harness: quit gracefully, relaunch, and bring the browser back to the new random port — straight from the session header.
 
@@ -13,7 +13,7 @@ One-click full restart for DeepSeek Harness: quit gracefully, relaunch, and brin
 **What**: a restart button in the session header that fully quits DSH, relaunches it, and restores your desktop window — with task-safe confirmation before interrupting running work.
 
 - **Task-safe**: checks live running state via the host; asks for confirmation only when a session task is running, and fails conservative (asks) rather than silently killing work.
-- **Cross-platform**: macOS / Windows / Linux, one cross-platform Node script, CI matrix on all three OSes.
+- **Cross-platform**: macOS and Windows desktop app, one cross-platform Node script; CI runs the suite on both, with Windows command-level smoke tests on a real runner.
 - **Orphan-script hosted**: the restart is carried out by a detached process, so it completes cleanly even as the host quits; graceful quit with a 90s window.
 - **Cancellation-friendly**: cancel on the host's task-interruption dialog and the UI recovers instead of spinning forever (polled detection + a manual "go back" button + 95s fallback).
 - **Hardened routes** (1.0.5+): loopback Host/Origin allowlist, same idea as the host's own internal checks — third-party web pages cannot probe or call the restart endpoint.
@@ -31,10 +31,11 @@ One-click full restart for DeepSeek Harness: quit gracefully, relaunch, and brin
 | 运行中任务保护 | ✅ 先确认再重启，判定异常时保守处理 | 常缺失：直接重启 |
 | 重启过程托管 | ✅ 孤儿进程收尾，90 秒优雅退出宽限 | 依赖父进程，宿主退出即失联 |
 | 取消体验 | ✅ 界面自动恢复，不转圈卡死 | 无处理 |
-| 平台 | macOS / Windows / Linux（CI 三平台守底） | 多为单平台 |
+| 平台 | macOS / Windows 桌面端² | 多为单平台 |
 | 浏览器回连（次要场景¹） | ✅ DSH 0.2.x 自动登录带回；0.3.0+ 不弹 401 空页、降级为通知 | ❌ 停留在旧地址 |
 
 > ¹ 桌面 App 主用法是内嵌窗口（重启后 Electron 自动恢复，无需浏览器）；浏览器回连服务的是浏览器重度用户。DSH 0.3.0+ 宿主未向插件开放 token 入口（事件隔离），该场景暂不可用并如实声明，详见 CHANGELOG Known Issues。
+> ² DSH 桌面端仅发行 macOS 与 Windows。macOS 为真机闭环验证；Windows 经 CI 真机命令级冒烟（taskkill 优雅退出 / tasklist 存活检测 / appPath 重启路径实调通过），完整闭环以真机用户反馈为准。代码中的 Linux 分支为尽力而为（DSH 无 Linux 桌面端，不作为支持宣称）。
 
 其他同类实现可对照 [awesome-dsh-plugin 市场](https://awesome-dsh-plugin.com/)（ui 分类）自行比较。
 
@@ -88,7 +89,7 @@ node <本仓库路径>/restart.js browser   # 可选 browser / desktop
 | --- | --- |
 | `index.js` | 宿主半片：维护状态文件（runId/端口/入口 URL），注册 `/dsh-quick-restart/*` 路由，POST 拉起重启脚本 |
 | `client.js` | Web 半片：注入会话头按钮 + 确认弹层 + 重启覆盖层 + running 判定 |
-| `restart.js` | 跨平台重启脚本：quit → 等完全退出 → 重开 → 等新 runId → 回连浏览器（macOS / Windows / Linux） |
+| `restart.js` | 跨平台重启脚本：quit → 等完全退出 → 重开 → 等新 runId → 回连浏览器（macOS / Windows 桌面端） |
 | `test/` | 单元测试（`node --test test/`，CI 三平台矩阵跑） |
 | `cordis.patch.yml` | Cordis bundle patch：把本插件插进 profile 的插件清单 |
 
