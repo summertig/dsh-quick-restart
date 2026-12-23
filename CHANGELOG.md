@@ -6,6 +6,8 @@
 
 ### Added
 
+- **回连自动登录（DSH 0.3.0 token 鉴权适配）**：DSH 0.3.0 起 Web GUI 带 launch token 鉴权——token 每次进程启动随机、签名 cookie 绑定 `host:port`，端口随机变化后旧 cookie 必失效，裸地址回连 401 unauthorized。宿主半片监听 `webserver/entry-url` 事件截获带本进程 token 的完整入口 URL（事件在全部插件加载完成后 emit，晚于本监听注册，时序安全），写入状态文件 `entryUrl` 字段；restart.js 回连优先用 entryUrl，缺失（老 DSH / 事件未达）退回裸端口 URL，行为同 1.0.7。真机发现：1.0.7 的裸地址回连在 DSH 0.3.0 宿主上必然 unauthorized，本修复使回连闭环在新版宿主上重新成立。
+
 - **Windows 与 Linux 支持**：restart.sh（zsh/macOS 专属）重写为跨平台 restart.js——宿主半片改以 `ELECTRON_RUN_AS_NODE` 模式经 `process.execPath` 拉起脚本，一份逻辑三平台跑。Windows 动作：不带 `/F` 的 `taskkill` 优雅退出（向 GUI 发 WM_CLOSE，与 macOS osascript quit 同语义，有任务确认弹窗时不误杀、轮询超时后放弃）、`tasklist` 存活检测、启动优先取状态文件 `appPath`（宿主 activate 时写入的 `process.execPath`，App 装在任意盘符都找得到）、electron-builder 惯例候选路径兜底、`cmd start` 开浏览器；Linux：`pkill`/`ps`/`xdg-open` 尽力而为。命令一律绝对路径（System32 等），不依赖用户 PATH。relaunch 前剔除继承的 `ELECTRON_RUN_AS_NODE`（防 App 以纯 node 模式启动无 GUI）。通知仅 macOS 保留（osascript），win/linux 降级为日志。
 - 单元测试 20 项（`node --test test/`）：三平台命令构造、状态文件读写、relaunch 目标解析（appPath 优先/候选兜底）、run() 全流程七分支（主线回连/desktop 不回连/混合回连/退出失败/超时不杀/relaunch 失败/新会话超时）、访问校验与浏览器在场纯函数。
 - GitHub Actions CI（`.github/workflows/ci.yml`）：windows / macos / ubuntu 三平台矩阵跑单测，Windows 额外真机冒烟（真实执行 tasklist / taskkill / cmd start 验证参数被系统接受）；Windows 无 DSH 桌面 App 的全链路闭环由 CI 冒烟 + 单测分支覆盖兜底，后续以真实用户反馈校准。

@@ -252,11 +252,13 @@ export async function run(opts = {}) {
     await sleep(READY_POLL_MS)
   }
 
-  /* 5) 浏览器回连新地址 */
-  if (newRun && newPort) {
-    const url = `http://127.0.0.1:${newPort}`
+  /* 5) 浏览器回连新地址：DSH 0.3.0 起必须带新进程 launch token（签名 cookie 绑定旧端口
+   *    authority 已失效，裸地址 401）。entryUrl 由宿主半片从 webserver/entry-url 事件截获落盘；
+   *    缺失（老 DSH / 事件未达）退回裸端口 URL，行为同 1.0.7。 */
+  if (newRun && (newPort || readField(stateFile, 'entryUrl'))) {
+    const url = readField(stateFile, 'entryUrl') || `http://127.0.0.1:${newPort}`
     actions.openBrowser(url)
-    log(`browser reopened at ${url}`)
+    log(`browser reopened at ${url.replace(/token=[^&]+/, 'token=***')}`)
     log('=== restart end ===')
     return { ok: true, reconnected: true, url }
   }

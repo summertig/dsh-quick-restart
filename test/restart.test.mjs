@@ -192,10 +192,32 @@ test('run: relaunch 失败——stage=relaunch 并通知', async () => {
 test('run: 新会话超时未上报——ok 但不回连，通知含「从桌面窗口进入」', async () => {
   const a = fakeActions({ relaunchDead: true }) /* relaunch 成功但宿主没起来报状态 */
   setState({ runId: 'old', port: 5275 })
-  const r = await run({ ...opts(), actions: a, stateFile, from: 'browser', readyTimeoutMs: 0, ...tick() })
+  const r = await run({ ...opts(), actions: a, from: 'browser', readyTimeoutMs: 0 })
   assert.deepEqual(r, { ok: true, reconnected: false })
   assert.equal(a.calls.opens.length, 0)
   assert.ok(a.calls.notify.some((m) => m.includes('从桌面窗口进入')))
+})
+
+test('run: 状态文件带 entryUrl 时回连用它（DSH 0.3.0 token 鉴权场景）', async () => {
+  const a = fakeActions()
+  a.relaunchApp = (file) => {
+    a.calls.relaunch += 1
+    setState({ runId: `run-${a.calls.relaunch}`, port: 63929, entryUrl: 'http://127.0.0.1:63929/?token=abc123' })
+    return { ok: true }
+  }
+  setState({ runId: 'old', port: 5275 })
+  const r = await run({ ...opts(), actions: a, from: 'browser' })
+  assert.equal(r.reconnected, true)
+  assert.equal(a.calls.opens[0], 'http://127.0.0.1:63929/?token=abc123')
+  assert.equal(r.url, 'http://127.0.0.1:63929/?token=abc123')
+})
+
+test('run: entryUrl 缺失时退回裸端口 URL（老 DSH 兼容，行为同 1.0.7）', async () => {
+  const a = fakeActions() /* relaunch 默认写 port 不写 entryUrl */
+  setState({ runId: 'old', port: 5275 })
+  const r = await run({ ...opts(), actions: a, from: 'browser' })
+  assert.equal(r.reconnected, true)
+  assert.equal(a.calls.opens[0], `http://127.0.0.1:${readField(stateFile, 'port')}`)
 })
 
 test('run: DSH 本来就没跑——跳过退出直接重启', async () => {

@@ -37,6 +37,12 @@ const RUN_ID = `${process.pid}-${Date.now()}`
  * 也经 env 嘱托 restart.sh 带回浏览器回连。纯桌面用户（从无浏览器访问）零打扰。 */
 let lastBrowserSeen = 0
 
+/* DSH 0.3.0 起浏览器 GUI 带 token 鉴权：launch token 每次进程启动随机，签名 cookie 绑定
+ * host:port（authority）——端口随机变化后旧 cookie 必失效，回连必须带新进程的 token。
+ * web-app 在全部插件加载完成后 emit "webserver/entry-url"，token 插件往 entries 里 push
+ * 带本进程 launch token 的完整 URL；我们截获并落盘，restart.js 回连时优先使用（1.0.8）。 */
+let entryUrl = ''
+
 export const BROWSER_SEEN_WINDOW_MS = 300_000
 
 /* 纯函数：浏览器近期是否在场（导出供离线单测）。 */
@@ -140,6 +146,9 @@ function writeState(ctx) {
     protocol: ws?.protocol || 'http',
     startedAt: new Date().toISOString(),
     browserSeenAt: lastBrowserSeen > 0 ? new Date(lastBrowserSeen).toISOString() : null,
+    /* 带本进程 launch token 的完整入口 URL（entry-url 事件到达后非空；老 DSH 无此事件则为空，
+     * restart.js 退回裸端口 URL——同 1.0.7 行为） */
+    entryUrl: entryUrl || null,
   }
   try {
     mkdirSync(dirname(STATE_FILE), { recursive: true })
@@ -206,6 +215,20 @@ export function apply(ctx) {
       return
     }
     writeState(ctx)
+    /* 截获 web-app 启动宣布的带 token 入口 URL（事件在全部插件加载完后 emit，必晚于本注册）。
+     * 选 entry.open 的那条（token 插件 push 的登录 URL）；拿不到则维持空串、状态文件回退裸端口。 */
+    try {
+      ctx.on('webserver/entry-url', (baseUrl, entries) => {
+        const hit = Array.isArray(entries) ? entries.find((e) => e && typeof e.url === 'string' && e.url.includes('token=')) : undefined
+        if (hit) {
+          entryUrl = hit.url
+          trace('entry url captured', `${hit.label || 'entry'} token-url captured (${hit.url.replace(/token=[^&]+/, 'token=***')})`)
+          writeState(ctx)
+        }
+      })
+    } catch (e) {
+      trace('entry-url listener failed', String((e && e.message) || e))
+    }
     ctx.effect(() => ctx.webServer.register({
       kind: 'prefix',
       path: PREFIX,
