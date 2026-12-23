@@ -2,6 +2,21 @@
 
 本文件记录 dsh-quick-restart 的全部版本变更（遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 约定）。
 
+## [1.0.9] - 2026-12-23
+
+### Added
+
+- **回连自动登录（DSH 0.2.x 现役版本，真机验证）**：DSH 0.2.3-alpha 起 Web GUI 带 launch token 鉴权，浏览器裸地址 401。宿主半片按官方 web-app printUrl 同款姿势运行时注入 `connection` 服务（`ctx.inject(['connection'], cb)`；直接 `ctx.get` 被 provider-fiber-active 严格判定挡住，probe 实证），回调内 `connection.authenticatedUrl(origin)` 直取带本进程 token 的完整入口 URL，落盘状态文件 `entryUrl` 字段；restart.js 回连优先使用，缺失退回裸端口 URL。验证：0.2.2-rc.1 宿主真机，entryUrl 获取与落盘全程实证；回连链路由 23 项单测覆盖。
+- **可观测性**：`fetchEntryUrl` 全分支 trace（服务缺失/方法异常/emit 抛出/entries 为空/连接方法返回异常），host log 任一失败形态可定位；附隔离探针（emit 各 thisArg 变体与服务 symbol dump），用于 0.3.x 桌面宿主死因诊断。
+
+### Known Issues（如实声明）
+
+- **DSH 0.3.0+ 桌面宿主上浏览器自动登录暂不可用**：0.3.0 移除了 `connection.authenticatedUrl`（v0.2.2-rc.2 迁移），官方唯一公开途径变为 `webserver/entry-url` 事件——经官方升级指南第 6 条确认普通监听器受 `webServer` isolation 过滤，跨 bundle 插件主动 emit 实测（web/desktop 一致）0 entries；desktop 且无 loader 服务、启动广播早于 token 行注册，广播自身空转。0.3.0 桌面场景回退为裸地址（浏览器将见到宿主 401 鉴权页，可从页面粘贴 token URL 或配对），桌面内嵌窗口不受影响（`dsh-app://` 免 token）。已计划向官方提 issue 请求跨 bundle 通道。
+
+### Changed
+
+- 单测 24 项：新增 `selectEntryUrl` 纯函数（带 token entry 选择）与 entryUrl 回连分支。
+
 ## [1.0.8] - 2026-12-23
 
 ### Added

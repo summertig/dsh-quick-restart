@@ -84,7 +84,6 @@ function fetchEntryUrl(ctx) {
   if (!probed) {
     probed = true
     trace('probe connection', `injected=${conn ? Object.prototype.toString.call(conn).slice(8, -1) : String(conn)} hasMethod=${typeof conn?.authenticatedUrl}`)
-    probeIsolation(ctx, ws, origin)
   }
   if (conn && typeof conn.authenticatedUrl === 'function') {
     try {
