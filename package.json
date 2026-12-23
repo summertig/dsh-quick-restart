@@ -1,7 +1,7 @@
 {
   "name": "@summertig/dsh-quick-restart",
   "version": "1.0.9",
-  "description": "One-click full restart for DSH (DeepSeek Harness): graceful quit, relaunch, desktop window restored; asks before interrupting running tasks. macOS / Windows / Linux. 会话头一键完全重启 DSH：优雅退出自动重开、桌面窗口恢复，任务运行中先确认，三平台支持。",
+  "description": "One-click full restart for DSH (DeepSeek Harness): graceful quit, relaunch, desktop window restored; asks before interrupting running tasks, cancelled restarts recover cleanly; hosted by a detached process. macOS / Windows / Linux. 会话头一键完全重启 DSH：优雅退出自动重开、桌面窗口恢复，任务运行中先确认、取消即恢复不卡转圈，独立进程托管收尾，三平台支持。",
   "license": "MIT",
   "author": "summertig",
   "keywords": [
