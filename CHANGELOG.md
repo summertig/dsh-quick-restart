@@ -16,6 +16,7 @@
 ### Changed
 
 - 宿主半片 `POST /restart` 拉起方式：`/bin/zsh restart.sh` → `process.execPath restart.js`（detached + unref 语义不变；env 最小集按平台补 `SystemRoot`）。
+- 市场文案收整（README + npm description）：「功能背景」开发论证段压缩为三行「为什么需要它」；对比表格子短语化（✅/❌ 记号，每格一句以内）；「按钮与交互」删除 UI 微观描述与实现细节，保留行为语义；修正残留的 restart.sh 引用（1.0.8 已改 restart.js）。
 
 ### 修复动机
 

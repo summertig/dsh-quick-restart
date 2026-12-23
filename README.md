@@ -18,28 +18,21 @@ One-click full restart for DeepSeek Harness: quit gracefully, relaunch, and brin
 - **Cancellation-friendly**: cancel on the host's task-interruption dialog and the UI recovers instead of spinning forever (polled detection + a manual "go back" button + 95s fallback).
 - **Hardened routes** (1.0.5+): loopback Host/Origin allowlist, same idea as the host's own internal checks — third-party web pages cannot probe or call the restart endpoint.
 
-**Install** (one line): `dsh plugin --profile desktop add @summertig/dsh-quick-restart` — replace `desktop` with your profile name, then restart DSH once. Manual install (for pinning an exact version): add `"@summertig/dsh-quick-restart": "^1.0.5"` to the `dependencies` of `~/.dsh/profiles/desktop/package.json` and append the name to `dsh.profile.bundles`, then `cd ~/.dsh/profiles/desktop && pnpm install`. UI language follows your browser (English / 中文).
+**Install** (one line): `dsh plugin --profile desktop add @summertig/dsh-quick-restart` — replace `desktop` with your profile name, then restart DSH once. See the manual-install section below for pinning an exact version. UI language follows your browser (English / 中文).
 
-## 功能背景
+## 为什么需要它
 
-- **高频重启的现实痛点**：DSH 插件以 `pnpm link` 装进 profile，任何插件/配置改动都要「完全关闭再打开」才生效；改得勤的时候一天重启十几次，手动退出→打开→找回标签页非常磨人。
-- **宿主没有任何暴露出来的重启通道**（asar 源码实证）：
-  - `Restart App and Host` 菜单项只存在于 development 模式（`app.relaunch(); quitWithoutConfirmation()`），正式版没有；
-  - Web UI 的 IPC 通道清单里没有 quit / relaunch 命令，重启逻辑全部锁在主进程内部。
-- **重启后浏览器地址必变**：desktop host 以 `--port 0` 启动 web server，端口每次启动随机且无持久化——重启完浏览器还停在旧地址上，只能手动去桌面窗口找新端口。因此「重启」必须自带「把浏览器带回新地址」的回连闭环。
-- **为什么做成独立插件而不是改宿主**：改 `app.asar` 会在下次升级时被整体覆盖；插件机制（host 半片 + client 半片）是被官方支持的扩展点，升级免疫。
+插件与配置的改动要**完全重启 DSH** 才生效，而宿主没有暴露重启通道、Web 端口每次启动随机。手动流程「退出 → 重开 → 找回浏览器地址」在频繁改动时一天要做十几遍——本插件把整套动作收进会话头的一个按钮。
 
 ## 为什么选它
 
-「快速重启」是 DSH 社区的共性刚需——插件市场里同类按钮不止一家。本插件的不同之处：
-
-| 能力 | 本插件 | 一般同类实现 |
+| 能力 | 本插件 | 同类常见实现 |
 | --- | --- | --- |
-| 重启后浏览器回连新地址 | 有：等待新宿主报出 runId，从状态文件取新端口自动打开；桌面触发时若浏览器 5 分钟内访问过也一并带回（混合场景不丢标签页） | 无：只做退出重开，浏览器停在旧地址，重启完还得自己去桌面窗口找新端口 |
-| 运行中任务保护 | 有：宿主 `sessions.list` 实时 running 位判定；判定异常时保守弹确认，绝不误杀 | 常见缺失：直接重启，运行中的工作被无提示中断 |
-| 重启过程托管 | 孤儿进程（detached + unref）托管全流程：宿主退出不影响收尾，优雅退出留 90 秒宽限 | 依赖临时任务/父进程，宿主一退就没人收尾 |
-| 重启被取消时的体验 | 取消即中止并恢复界面：轮询 state 判定 + 手动返回按钮 + 95 秒无人兜底 | 无此场景处理，覆盖层转圈卡死 |
-| 平台 | macOS（AppleScript 优雅退出）+ **Windows**（taskkill 不带 /F 发 WM_CLOSE，同语义优雅退出）+ Linux（尽力而为）；重启脚本为跨平台 Node 单文件，系统命令一律绝对路径不依赖用户 PATH；CI 三平台矩阵守底 | 各家面向各自平台 |
+| 浏览器回连新地址 | ✅ 自动带回（桌面混合场景也带回） | ❌ 停留在旧地址 |
+| 运行中任务保护 | ✅ 先确认再重启，判定异常时保守处理 | 常缺失：直接重启 |
+| 重启过程托管 | ✅ 孤儿进程收尾，90 秒优雅退出宽限 | 依赖父进程，宿主退出即失联 |
+| 取消体验 | ✅ 界面自动恢复，不转圈卡死 | 无处理 |
+| 平台 | macOS / Windows / Linux（CI 三平台守底） | 多为单平台 |
 
 其他同类实现可对照 [awesome-dsh-plugin 市场](https://awesome-dsh-plugin.com/)（ui 分类）自行比较。
 
@@ -51,15 +44,9 @@ One-click full restart for DeepSeek Harness: quit gracefully, relaunch, and brin
 
 ### 按钮与交互
 
-- **位置**：会话标题栏右侧工具区（`conversation.session.header.utilities` 槽位），排在第一位，线性刷新图标，悬停提示「完全重启 DSH」、图标旋转一圈；仅在打开会话时渲染（宿主槽位契约，scope 为 session）。
-- **点击行为**：
-  - 有正在运行的会话任务 → 弹确认层（说明任务会被中断），确认后才重启；
-  - 没有运行中的任务 → **直接重启**，不多问一句；
-  - 运行状态判定用 `ctx.sessions.list` 快照的 `running` 位（宿主 live running-state）；判定异常时保守弹确认，绝不误杀任务。
-- **重启全程**：
-  1. 覆盖层「DSH 正在重启…」铺满页面；
-  2. 孤儿脚本（脱离进程组，宿主退出不影响它）执行：优雅退出（`osascript quit`；有活动任务时宿主自己会弹任务中断确认框，留 90 秒宽限）→ 轮询确认进程完全消失 → `open -a` 重新启动；
-  3. 浏览器场景：等插件在新进程里报出新的 runId（端口每次启动必变），从状态文件取新端口自动打开新地址；桌面内嵌窗口（`dsh-app:` 协议）场景窗口由 Electron 单实例自动恢复，若浏览器 5 分钟内访问过（浏览器在场检测）也一并带回新地址。
+- **位置**：会话标题栏右侧工具区，悬停提示「完全重启 DSH」，仅在打开会话时渲染。
+- **有任务正在运行** → 弹确认层，确认后才重启；**无任务** → 直接重启；判定异常时保守弹确认，绝不误杀。
+- **重启全程**：覆盖层提示「DSH 正在重启…」，由脱离进程组的孤儿脚本完成——优雅退出（90 秒宽限）→ 等待完全退出 → 重新启动 → 自动把浏览器带回新地址；桌面窗口由 Electron 单实例自动恢复，取消后界面自动恢复不卡死。
 
 ### 安装（desktop profile）
 
@@ -84,7 +71,7 @@ dsh plugin --profile desktop add @summertig/dsh-quick-restart
 ### 手动等价操作（不依赖按钮）
 
 ```sh
-zsh <本仓库路径>/restart.sh browser
+node <本仓库路径>/restart.js browser   # 可选 browser / desktop
 ```
 
 ### 诊断
@@ -97,9 +84,10 @@ zsh <本仓库路径>/restart.sh browser
 
 | 文件 | 职责 |
 | --- | --- |
-| `index.js` | 宿主半片：维护状态文件（runId/端口），注册 `/dsh-quick-restart/*` 路由，POST 拉起孤儿脚本 |
-| `client.js` | Web 半片：`conversation.session.header.utilities` 槽位注入按钮 + 确认弹层（portal）+ 重启覆盖层 + running 判定 |
-| `restart.sh` | 孤儿脚本：quit → 等完全退出 → open 重开 → 等新 runId → 回连浏览器 |
+| `index.js` | 宿主半片：维护状态文件（runId/端口/入口 URL），注册 `/dsh-quick-restart/*` 路由，POST 拉起重启脚本 |
+| `client.js` | Web 半片：注入会话头按钮 + 确认弹层 + 重启覆盖层 + running 判定 |
+| `restart.js` | 跨平台重启脚本：quit → 等完全退出 → 重开 → 等新 runId → 回连浏览器（macOS / Windows / Linux） |
+| `test/` | 单元测试（`node --test test/`，CI 三平台矩阵跑） |
 | `cordis.patch.yml` | Cordis bundle patch：把本插件插进 profile 的插件清单 |
 
 版本变更见 [CHANGELOG.md](./CHANGELOG.md)。
