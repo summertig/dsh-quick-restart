@@ -46,6 +46,9 @@ let lastBrowserSeen = 0
  * 主动 emit 一次即可取到；广播事件仍保留监听作补充（幂等）。 */
 let entryUrl = ''
 
+/* connection 服务经运行时注入后由 apply 的 inject 回调存到这里（0.2.x 专用通道）。 */
+let ctxInjectedConnection = null
+
 /** 从 entries 里选带 token 的入口 URL（纯函数，导出供单测）。 */
 export function selectEntryUrl(entries) {
   if (!Array.isArray(entries)) return ''
@@ -53,16 +56,17 @@ export function selectEntryUrl(entries) {
   return hit ? hit.url : ''
 }
 
-/** 主动同步触发 entry-url 事件取带 token 的入口 URL（时机自主，不依赖启动广播）。
- *  全分支打 trace——任何失败形态都可在 host log 定位（1.0.9 起不再有静默路径）。 */
+/** 主动获取带 launch token 的入口 URL。按宿主版本逐条探测官方公开途径：
+ *  ① 0.2.2 / 0.2.3（Connection 时代）：connection.authenticatedUrl(baseUrl) 服务方法
+ *     ——服务调用无事件隔离，跨 fiber 可用（v0.2.2 源码 authenticatedUrl 实证）；
+ *  ② 0.3.0+（Token 时代，Connection 移除了该方法）：webserver/entry-url 事件重入
+ *     emit——同 fiber 有效；跨 fiber 受 webServer isolation 影响（desktop 实测 0 entries，
+ *     死因由 probeIsolation 落 trace）。
+ *  全分支打 trace，任何失败形态可在 host log 定位。 */
 function fetchEntryUrl(ctx) {
   const ws = svcOf(ctx, 'webServer')
-  const problems = []
-  if (!ws) problems.push('webServer-service-missing')
-  else if (typeof ws.getOrigin !== 'function') problems.push('getOrigin-not-a-function')
-  if (typeof ctx.emit !== 'function') problems.push('ctx.emit-not-a-function')
-  if (problems.length > 0) {
-    trace('entry url unavailable', problems.join(','))
+  if (!ws) {
+    trace('entry url unavailable', 'webServer-service-missing')
     return ''
   }
   let origin = ''
@@ -70,6 +74,33 @@ function fetchEntryUrl(ctx) {
     origin = ws.getOrigin()
   } catch (e) {
     trace('entry url unavailable', `getOrigin threw: ${String((e && e.message) || e)}`)
+    return ''
+  }
+  /* ① 0.2.x：运行时注入 connection 服务直取（官方 web-app 同款姿势：回调 ctx 暴露服务，
+   *    绕开 ctx.get 的 provider-fiber-active 严格判定——probe 实证直接 get 返回 undefined）。
+   *    0.3.0 的 connection 服务仍存在但 authenticatedUrl 已移除（v0.2.2-rc.2 迁移），
+   *    typeof 探测自然跳过，落到 ② 事件路径。 */
+  const conn = ctxInjectedConnection
+  if (!probed) {
+    probed = true
+    trace('probe connection', `injected=${conn ? Object.prototype.toString.call(conn).slice(8, -1) : String(conn)} hasMethod=${typeof conn?.authenticatedUrl}`)
+    probeIsolation(ctx, ws, origin)
+  }
+  if (conn && typeof conn.authenticatedUrl === 'function') {
+    try {
+      const url = conn.authenticatedUrl(origin)
+      if (typeof url === 'string' && url.includes('token=')) {
+        trace('entry url fetched', `via connection.authenticatedUrl (${url.replace(/token=[^&]+/, 'token=***')})`)
+        return url
+      }
+      trace('entry url unavailable', `connection.authenticatedUrl returned no-token url: ${url}`)
+    } catch (e) {
+      trace('entry url unavailable', `connection.authenticatedUrl threw: ${String((e && e.message) || e)}`)
+    }
+  }
+  /* ② 0.3.x：entry-url 事件重入 emit */
+  if (typeof ctx.emit !== 'function') {
+    trace('entry url unavailable', 'ctx.emit-not-a-function')
     return ''
   }
   try {
@@ -80,11 +111,44 @@ function fetchEntryUrl(ctx) {
       trace('entry url fetched', `via re-entrant emit (${url.replace(/token=[^&]+/, 'token=***')})`)
       return url
     }
+    probeIsolation(ctx, ws, origin)
     trace('entry url unavailable', `emit delivered ${entries.length} entries, none carries a token`)
     return ''
   } catch (e) {
     trace('entry url unavailable', `emit threw: ${String((e && e.message) || e)}`)
     return ''
+  }
+}
+
+let probed = false
+function probeIsolation(ctx, ws, origin) {
+  if (probed) return
+  probed = true
+  try {
+    const syms = [
+      ...Object.getOwnPropertySymbols(ws).map(String),
+      ...Object.getOwnPropertySymbols(Object.getPrototypeOf(ws)).map(String),
+    ].join(',')
+    trace('probe ws symbols', syms.slice(0, 240))
+    const e1 = []
+    ctx.emit(ctx, 'webserver/entry-url', origin, e1)
+    trace('probe emit(thisArg=ctx)', `${e1.length} entries`)
+    const e2 = []
+    ctx.emit(e2, 'webserver/entry-url', origin, e2)
+    trace('probe emit(thisArg=plain-array)', `${e2.length} entries`)
+    if (ctx.events && typeof ctx.events.emit === 'function') {
+      const e3 = []
+      ctx.events.emit(ws, 'webserver/entry-url', origin, e3)
+      trace('probe events.emit(thisArg=ws)', `${e3.length} entries`)
+      const rootSym = Object.getOwnPropertySymbols(ctx).find((s) => String(s).includes('root'))
+      if (rootSym) {
+        const e4 = []
+        ctx.events.emit(ctx[rootSym], 'webserver/entry-url', origin, e4)
+        trace('probe events.emit(thisArg=root)', `${e4.length} entries`)
+      }
+    }
+  } catch (e) {
+    trace('probe threw', String((e && e.message) || e))
   }
 }
 
@@ -264,19 +328,40 @@ export function apply(ctx) {
       return
     }
     writeState(ctx)
-    /* 截获 web-app 启动宣布的带 token 入口 URL（事件在全部插件加载完后 emit，必晚于本注册）。
-     * 选 entry.open 的那条（token 插件 push 的登录 URL）；拿不到则维持空串、状态文件回退裸端口。 */
+    /* 0.2.x 官方姿势：运行时注入 connection 服务（web-app printUrl 同款）。
+     * 服务注入回调同步/异步皆可——最终 entryUrl 落盘，restart 轮询窗口内可见。 */
     try {
-      ctx.on('webserver/entry-url', (baseUrl, entries) => {
-        const hit = Array.isArray(entries) ? entries.find((e) => e && typeof e.url === 'string' && e.url.includes('token=')) : undefined
-        if (hit) {
-          entryUrl = hit.url
-          trace('entry url captured', `${hit.label || 'entry'} token-url captured (${hit.url.replace(/token=[^&]+/, 'token=***')})`)
-          writeState(ctx)
+      ctx.inject(['connection'], (cctx) => {
+        const conn = cctx?.connection ?? null
+        ctxInjectedConnection = conn
+        trace('connection injected', `hasAuthenticatedUrl=${typeof conn?.authenticatedUrl === 'function'}`)
+        if (typeof conn?.authenticatedUrl === 'function') {
+          const fetched = fetchEntryUrl(ctx)
+          if (fetched) writeState(ctx)
         }
       })
     } catch (e) {
-      trace('entry-url listener failed', String((e && e.message) || e))
+      trace('connection inject failed', String((e && e.message) || e))
+    }
+    /* 官方 entry-url 广播监听（global: true 豁免 webServer isolation——官方升级指南
+     * v0.2.2-rc.2 第 6 条钦点的豁免方式）。dsh web 模式（有 loader）：广播在全部插件
+     * settle 后 emit，token hook 先收、我们 global 监听器同轮收到带 token URL。
+     * desktop 模式（无 loader）：广播在 web-app apply 内同步 emit 且早于 token 行注册，
+     * entries 天然为空——desktop 上监听不到任何带 token entry（宿主机制锁死，
+     * 见 README「已知限制」）；apply 期的主动重入 emit 亦被 isolation 过滤（0 entries，
+     * web/desktop 一致——webtest 宿主实测）。 */
+    try {
+      ctx.on('webserver/entry-url', (baseUrl, entries) => {
+        const url = selectEntryUrl(entries)
+        if (url && url !== entryUrl) {
+          entryUrl = url
+          trace('entry url captured', `via broadcast (${url.replace(/token=[^&]+/, 'token=***')})`)
+          writeState(ctx)
+        }
+      }, { global: true })
+      trace('broadcast listener registered', 'global:true')
+    } catch (e) {
+      trace('broadcast listener failed', String((e && e.message) || e))
     }
     ctx.effect(() => ctx.webServer.register({
       kind: 'prefix',
