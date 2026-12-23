@@ -126,11 +126,14 @@ function fakeActions(over = {}) {
 }
 
 const tick = () => ({ now: (() => { let t = 0; return () => (t += 100) })() })
+/* 单测日志一律注入临时文件，绝不污染真实诊断日志 ~/.dsh/dsh-quick-restart.log */
+const logFile = join(tmp, 'test-restart.log')
+const opts = () => ({ stateFile, logFile, ...tick() })
 
 test('run: browser 主线——退出→重启→新 runId→回连新端口', async () => {
   const a = fakeActions()
   setState({ runId: 'old', port: 5275 })
-  const r = await run({ actions: a, stateFile, from: 'browser', ...tick() })
+  const r = await run({ ...opts(), actions: a, stateFile, from: 'browser', ...tick() })
   assert.equal(r.ok, true)
   assert.equal(r.reconnected, true)
   assert.match(r.url, /^http:\/\/127\.0\.0\.1:63\d{3}$/)
@@ -143,7 +146,7 @@ test('run: browser 主线——退出→重启→新 runId→回连新端口', a
 test('run: desktop 且未嘱托回连——relaunch 后不开浏览器', async () => {
   const a = fakeActions()
   setState({ runId: 'old', port: 5275 })
-  const r = await run({ actions: a, stateFile, from: 'desktop', ...tick() })
+  const r = await run({ ...opts(), actions: a, stateFile, from: 'desktop', ...tick() })
   assert.deepEqual(r, { ok: true, reconnected: false })
   assert.equal(a.calls.opens.length, 0)
   assert.equal(a.calls.relaunch, 1)
@@ -155,7 +158,7 @@ test('run: desktop 且 RECONNECT=1——混合用户桌面触发也回连', asyn
   const prev = process.env.DSH_QUICK_RESTART_RECONNECT
   process.env.DSH_QUICK_RESTART_RECONNECT = '1'
   try {
-    const r = await run({ actions: a, stateFile, from: 'desktop', ...tick() })
+    const r = await run({ ...opts(), actions: a, stateFile, from: 'desktop', ...tick() })
     assert.equal(r.reconnected, true)
     assert.equal(a.calls.opens.length, 1)
   } finally { prev === undefined ? delete process.env.DSH_QUICK_RESTART_RECONNECT : (process.env.DSH_QUICK_RESTART_RECONNECT = prev) }
@@ -164,7 +167,7 @@ test('run: desktop 且 RECONNECT=1——混合用户桌面触发也回连', asyn
 test('run: 退出失败——stage=quit 并通知', async () => {
   const a = fakeActions({ quitError: true })
   setState({ runId: 'x' })
-  const r = await run({ actions: a, stateFile, from: 'browser', ...tick() })
+  const r = await run({ ...opts(), actions: a, stateFile, from: 'browser', ...tick() })
   assert.deepEqual(r, { ok: false, stage: 'quit' })
   assert.ok(a.calls.notify.some((m) => m.includes('退出请求发送失败')))
 })
@@ -174,14 +177,14 @@ test('run: 90 秒仍存活——stage=quit-wait（任务确认弹窗场景）', 
   a.setAlive(true)
   a.quitApp = () => { a.calls.quits += 1; return { status: 0 } } /* 退出请求已发但 App 不退 */
   setState({ runId: 'x' })
-  const r = await run({ actions: a, stateFile, from: 'browser', quitTimeoutMs: 0, ...tick() })
+  const r = await run({ ...opts(), actions: a, stateFile, from: 'browser', quitTimeoutMs: 0, ...tick() })
   assert.deepEqual(r, { ok: false, stage: 'quit-wait' })
 })
 
 test('run: relaunch 失败——stage=relaunch 并通知', async () => {
   const a = fakeActions({ relaunchFail: true })
   setState({ runId: 'x' })
-  const r = await run({ actions: a, stateFile, from: 'browser', ...tick() })
+  const r = await run({ ...opts(), actions: a, stateFile, from: 'browser', ...tick() })
   assert.deepEqual(r, { ok: false, stage: 'relaunch' })
   assert.ok(a.calls.notify.some((m) => m.includes('重新启动 DSH 失败')))
 })
@@ -189,7 +192,7 @@ test('run: relaunch 失败——stage=relaunch 并通知', async () => {
 test('run: 新会话超时未上报——ok 但不回连，通知含「从桌面窗口进入」', async () => {
   const a = fakeActions({ relaunchDead: true }) /* relaunch 成功但宿主没起来报状态 */
   setState({ runId: 'old', port: 5275 })
-  const r = await run({ actions: a, stateFile, from: 'browser', readyTimeoutMs: 0, ...tick() })
+  const r = await run({ ...opts(), actions: a, stateFile, from: 'browser', readyTimeoutMs: 0, ...tick() })
   assert.deepEqual(r, { ok: true, reconnected: false })
   assert.equal(a.calls.opens.length, 0)
   assert.ok(a.calls.notify.some((m) => m.includes('从桌面窗口进入')))
@@ -199,7 +202,7 @@ test('run: DSH 本来就没跑——跳过退出直接重启', async () => {
   const a = fakeActions()
   a.setAlive(false)
   setState({ runId: 'old', port: 5275 })
-  const r = await run({ actions: a, stateFile, from: 'browser', ...tick() })
+  const r = await run({ ...opts(), actions: a, stateFile, from: 'browser', ...tick() })
   assert.equal(r.ok, true)
   assert.equal(a.calls.quits, 0)
   assert.equal(a.calls.relaunch, 1)

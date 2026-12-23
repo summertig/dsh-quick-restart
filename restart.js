@@ -32,11 +32,14 @@ const READY_POLL_MS = 200
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-function log(line) {
-  try {
-    mkdirSync(dirname(LOG_FILE), { recursive: true })
-    appendFileSync(LOG_FILE, `${new Date().toISOString()} ${line}\n`)
-  } catch { /* 日志失败不影响流程 */ }
+/** run() 专用日志器：logFile 可注入（单测指向临时文件，不污染真实诊断日志）。 */
+function logTo(file) {
+  return (line) => {
+    try {
+      mkdirSync(dirname(file), { recursive: true })
+      appendFileSync(file, `${new Date().toISOString()} ${line}\n`)
+    } catch { /* 日志失败不影响流程 */ }
+  }
 }
 
 /* ---------- 纯函数（导出供单测） ---------- */
@@ -174,6 +177,7 @@ export function platformActions(platform = process.platform) {
 
 export async function run(opts = {}) {
   const actions = opts.actions || platformActions()
+  const log = logTo(opts.logFile || LOG_FILE)
   const stateFile = opts.stateFile || STATE_FILE
   const from = opts.from
     || process.argv[2]
