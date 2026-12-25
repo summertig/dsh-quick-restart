@@ -15,6 +15,7 @@
  * 用法：restart.js [browser|desktop]（env DSH_QUICK_RESTART_FROM 可兜底）
  */
 
+import { consume, read, save, receipt } from './operations.js'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, appendFileSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -25,9 +26,9 @@ const STATE_FILE = join(homedir(), '.dsh', 'dsh-quick-restart-state.json')
 const APP_NAME = 'DeepSeek Harness'
 const WIN_EXE = 'DeepSeek Harness.exe'
 
-const QUIT_TIMEOUT_MS = 90_000        /* 优雅退出宽限：覆盖用户处理任务确认弹窗 */
+const QUIT_TIMEOUT_MS = 90_000 /* 优雅退出宽限：覆盖用户处理任务确认弹窗 */
 const QUIT_POLL_MS = 200
-const READY_TIMEOUT_MS = 60_000       /* 新会话就绪等待：插件激活必写状态文件 */
+const READY_TIMEOUT_MS = 60_000 /* 新会话就绪等待：插件激活必写状态文件 */
 const READY_POLL_MS = 200
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -38,7 +39,9 @@ function logTo(file) {
     try {
       mkdirSync(dirname(file), { recursive: true })
       appendFileSync(file, `${new Date().toISOString()} ${line}\n`)
-    } catch { /* 日志失败不影响流程 */ }
+    } catch {
+      /* 日志失败不影响流程 */
+    }
   }
 }
 
@@ -50,7 +53,9 @@ export function readField(file, field) {
     const d = JSON.parse(readFileSync(file, 'utf8'))
     const v = d?.[field]
     return v === null || v === undefined ? '' : String(v)
-  } catch { return '' }
+  } catch {
+    return ''
+  }
 }
 
 /** Windows System32 绝对路径（tasklist/taskkill/cmd 一律走它，不依赖 PATH）。 */
@@ -62,7 +67,8 @@ export function system32(file) {
 /** 各平台「存活检测命令」构造：返回 {file, args} 供 spawnSync。
  *  macOS 的 ps 在 /bin/ps（/usr/bin/ps 不存在——1.0.8 首测踩过）；linux 普遍 /usr/bin/ps。 */
 export function aliveCommand(platform) {
-  if (platform === 'win32') return { file: system32('tasklist.exe'), args: ['/FI', `IMAGENAME eq ${WIN_EXE}`, '/FO', 'CSV', '/NH'] }
+  if (platform === 'win32')
+    return { file: system32('tasklist.exe'), args: ['/FI', `IMAGENAME eq ${WIN_EXE}`, '/FO', 'CSV', '/NH'] }
   if (platform === 'darwin') return { file: '/bin/ps', args: ['ax', '-o', 'ucomm='] }
   return { file: '/usr/bin/ps', args: ['ax', '-o', 'ucomm='] }
 }
@@ -118,7 +124,10 @@ export function resolveLaunchTarget(platform, stateFile, env = process.env) {
 /** 通知：仅 mac 有轻量通道（osascript）；win/linux 降级为纯日志，不影响主流程。 */
 export function notifyCommand(platform, message) {
   if (platform === 'darwin') {
-    return { file: '/usr/bin/osascript', args: ['-e', `display notification "${message}" with title "DSH 快速重启"`] }
+    return {
+      file: '/usr/bin/osascript',
+      args: ['-e', `display notification "${message}" with title "DSH 快速重启"`],
+    }
   }
   return null
 }
@@ -127,8 +136,14 @@ export function notifyCommand(platform, message) {
 
 function runQuiet(cmd, extraEnv) {
   try {
-    return spawnSync(cmd.file, cmd.args, { encoding: 'utf8', env: { ...process.env, ...extraEnv } })
-  } catch { return null }
+    return spawnSync(cmd.file, cmd.args, {
+      timeout: 90000,
+      encoding: 'utf8',
+      env: { ...process.env, ...extraEnv },
+    })
+  } catch {
+    return null
+  }
 }
 
 export function platformActions(platform = process.platform) {
@@ -139,7 +154,10 @@ export function platformActions(platform = process.platform) {
       const out = String(r.stdout || '')
       if (platform === 'win32') return out.includes(WIN_EXE)
       /* darwin/linux：ps ucomm/comm 逐行精确比对；linux comm 截断 15 字符，前缀匹配兜底 */
-      const lines = out.split('\n').map((l) => l.trim()).filter(Boolean)
+      const lines = out
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)
       return lines.some((l) => l === APP_NAME || (platform === 'linux' && APP_NAME.startsWith(l)))
     },
     quitApp() {
@@ -157,10 +175,18 @@ export function platformActions(platform = process.platform) {
          * 会被 Electron 当作纯 node 进程启动（无 GUI），必须剔除后再 spawn。 */
         const cleanEnv = { ...process.env }
         delete cleanEnv.ELECTRON_RUN_AS_NODE
+        delete cleanEnv.DSH_QUICK_RESTART_TICKET
         const child = spawn(target.app, [], { detached: true, stdio: 'ignore', env: cleanEnv })
-        child.unref()
-        return { ok: true }
-      } catch { return { ok: false } }
+        return new Promise((resolve) => {
+          child.once('error', () => resolve({ ok: false }))
+          child.once('spawn', () => {
+            child.unref()
+            resolve({ ok: true })
+          })
+        })
+      } catch {
+        return { ok: false }
+      }
     },
     openBrowser(url) {
       const r = runQuiet(openBrowserCommand(platform, url))
@@ -179,108 +205,105 @@ export async function run(opts = {}) {
   const actions = opts.actions || platformActions()
   const log = logTo(opts.logFile || LOG_FILE)
   const stateFile = opts.stateFile || STATE_FILE
-  const from = opts.from
-    || process.argv[2]
-    || process.env.DSH_QUICK_RESTART_FROM
-    || 'browser'
+  const from = opts.from || process.argv[2] || process.env.DSH_QUICK_RESTART_FROM || 'browser'
   const reconnectEnv = process.env.DSH_QUICK_RESTART_RECONNECT
   const oldRun = readField(stateFile, 'runId')
   const quitTimeoutMs = opts.quitTimeoutMs ?? QUIT_TIMEOUT_MS
   const readyTimeoutMs = opts.readyTimeoutMs ?? READY_TIMEOUT_MS
   const now = () => opts.now?.() ?? Date.now()
 
-  log(`=== restart begin (from=${from} oldRun=${oldRun || 'none'} platform=${process.platform}) ===`)
-
-  /* 1) 优雅退出 */
+  const pause = opts.sleep || sleep
+  const ticket = opts.ticket || process.env.DSH_QUICK_RESTART_TICKET
+  const op = ticket && read(ticket)
+  const valid = () => !ticket || (op && existsSync(ticket) && op.runId === oldRun && now() < op.deadline)
+  const stopped = () => ({ ok: false, stage: 'cancelled' })
+  log(`restart begin from=${from} run=${oldRun}`)
+  if (!valid()) return stopped()
   if (actions.dshAlive()) {
+    if (!valid()) return stopped()
     const r = actions.quitApp()
-    if (r && r.error) {
-      log('quit send FAILED')
+    if (!valid()) return stopped()
+    if (!r || r.error || r.status) {
+      if (/(-128|user canceled)/i.test(r?.stderr || '')) return stopped()
       actions.notify('退出请求发送失败，请手动退出 DSH 后重试')
       return { ok: false, stage: 'quit' }
     }
-    log('quit sent')
-  } else {
-    log('DSH not running, skip quit (will just relaunch)')
   }
-
-  /* 2) 等待完全退出 */
   const quitStart = now()
   while (actions.dshAlive()) {
+    if (!valid()) return stopped()
     if (now() - quitStart > quitTimeoutMs) {
-      log('timeout: still running after 90s (task-confirmation dialog pending?)')
-      actions.notify('DSH 90 秒内未完成退出，已取消自动重启；请处理桌面上的确认弹窗后重试')
+      actions.notify('未完成退出，已取消自动重启')
       return { ok: false, stage: 'quit-wait' }
     }
-    await sleep(QUIT_POLL_MS)
+    await pause(QUIT_POLL_MS)
   }
-  log('fully quit')
-  await sleep(1000)
-
-  /* 3) 重新启动 */
-  const relaunch = actions.relaunchApp(stateFile)
+  await pause(1000)
+  // Atomic race with POST /cancel. A consumed permit can never be reused.
+  if (!valid() || (ticket && (readField(stateFile, 'runId') !== oldRun || !consume(ticket)))) return stopped()
+  const relaunch = await actions.relaunchApp(stateFile)
   if (!relaunch.ok) {
-    log('relaunch FAILED (no appPath in state nor candidate path)')
     actions.notify('重新启动 DSH 失败，请手动打开 DSH')
     return { ok: false, stage: 'relaunch' }
   }
-  log('relaunched')
-
-  /* desktop 内嵌场景：窗口由 Electron 单实例自动恢复；仅当宿主半片告知浏览器
-   * 近期在场（1.0.7 混合用户回连，DSH_QUICK_RESTART_RECONNECT 传递）才带回浏览器。 */
-  if (from === 'desktop' && reconnectEnv !== '1') {
-    log('=== restart end (desktop, no browser reopen) ===')
+  const readyStart = now()
+  let fresh
+  while (true) {
+    fresh = read(stateFile)
+    if (fresh?.runId && fresh.runId !== oldRun && (fresh.ready ?? !!(fresh.port || fresh.entryUrl))) break
+    if (now() - readyStart > readyTimeoutMs) {
+      actions.notify('未收到新宿主就绪回执，请检查桌面窗口')
+      return { ok: false, stage: 'ready' }
+    }
+    await pause(READY_POLL_MS)
+  }
+  log('new host ready ' + fresh.runId)
+  if (from === 'desktop' && reconnectEnv !== '1') return { ok: true, reconnected: false }
+  if (!fresh.entryUrl && fresh.tokenLogin === 'unavailable') {
+    actions.notify('重启完成，DSH 0.3.0 浏览器自动登录暂不可用，请从桌面窗口进入')
     return { ok: true, reconnected: false }
   }
-  if (from === 'desktop') log('browser present recently, desktop restart also reconnects browser')
-
-  /* 4) 等新会话就绪：重启后插件激活重写状态文件，runId 必变 */
-  const readyStart = now()
-  let newRun = ''
-  let newPort = ''
-  while (true) {
-    newRun = readField(stateFile, 'runId')
-    if (newRun && newRun !== oldRun) {
-      newPort = readField(stateFile, 'port')
-      break
-    }
-    if (now() - readyStart > readyTimeoutMs) {
-      newRun = ''
-      log('timeout: new session not reported after 60s (plugin missing or failed to load?)')
-      break
-    }
-    await sleep(READY_POLL_MS)
+  const url = fresh.entryUrl || 'http://127.0.0.1:' + fresh.port
+  let safe = false
+  try {
+    const u = new URL(url)
+    safe =
+      ['http:', 'https:'].includes(u.protocol) &&
+      ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname) &&
+      !u.username &&
+      !u.password &&
+      !!u.port
+  } catch {}
+  if (!safe || !actions.openBrowser(url)) {
+    actions.notify('桌面已就绪，浏览器未打开')
+    return { ok: true, reconnected: false, stage: 'browser' }
   }
+  return { ok: true, reconnected: true, url }
+}
 
-  /* 5) 浏览器回连新地址。三态（状态文件 tokenLogin 由宿主半片探测落盘）：
-   *    ok          → entryUrl 带 token，弹开自动登录（0.2.x connection 通道）；
-   *    unavailable → DSH 0.3.0+：裸地址必 401，弹开纯打扰——不弹，通知说明；
-   *    legacy/空   → 老 DSH 无 token 鉴权，裸地址直接进——保留 1.0.7 行为。 */
-  const entryUrl = readField(stateFile, 'entryUrl')
-  const tokenLogin = readField(stateFile, 'tokenLogin')
-  if (newRun && (newPort || entryUrl)) {
-    const url = entryUrl || `http://127.0.0.1:${newPort}`
-    if (entryUrl) {
-      actions.openBrowser(url)
-      log(`browser reopened at ${url.replace(/token=[^&]+/, 'token=***')}`)
-      log('=== restart end ===')
-      return { ok: true, reconnected: true, url }
-    }
-    if (tokenLogin === 'unavailable') {
-      actions.notify('重启完成，桌面窗口已恢复；DSH 0.3.0 浏览器自动登录暂不可用，浏览器用户请从桌面窗口进入')
-      log('browser NOT reopened (token login unavailable on this host; bare URL would 401)')
-      log('=== restart end ===')
-      return { ok: true, reconnected: false }
-    }
-    actions.openBrowser(url)
-    log(`browser reopened at ${url}`)
-    log('=== restart end ===')
-    return { ok: true, reconnected: true, url }
+export async function supervise(opts = {}) {
+  const ticket = opts.ticket || process.env.DSH_QUICK_RESTART_TICKET
+  if (!ticket) return run(opts)
+  const op = read(ticket)
+  if (!op) return { ok: false, stage: 'cancelled' }
+  let result
+  try {
+    result = await run(opts)
+  } catch {
+    result = { ok: false, stage: 'helper' }
   }
-  actions.notify('重启完成，桌面窗口已恢复；浏览器新地址获取失败，请从桌面窗口进入')
-  log('browser NOT reopened (no new runId/port)')
-  log('=== restart end ===')
-  return { ok: true, reconnected: false }
+  consume(ticket)
+  const fresh = read(opts.stateFile || STATE_FILE)
+  const phase = result.ok ? 'ready' : result.stage === 'cancelled' ? 'cancelled' : 'failed'
+  save(opts.resultFile || receipt, {
+    ...op,
+    phase,
+    reason: result.stage,
+    finished: Date.now(),
+    newRun: fresh?.runId,
+    browserOpened: !!result.reconnected,
+  })
+  return result
 }
 
 /* ---------- 入口：仅直接执行时跑主流程（被 import 时只暴露纯函数） ---------- */
@@ -291,7 +314,9 @@ try {
     const { realpathSync } = await import('node:fs')
     isMain = import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href
   }
-} catch { /* 判定失败按非 main 处理 */ }
+} catch {
+  /* 判定失败按非 main 处理 */
+}
 if (isMain) {
-  run().then((r) => process.exit(r?.ok === false ? 1 : 0))
+  supervise().then((r) => process.exit(r?.ok === false ? 1 : 0))
 }

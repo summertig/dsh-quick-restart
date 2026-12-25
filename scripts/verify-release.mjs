@@ -2,22 +2,34 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 
-const json = path => JSON.parse(readFileSync(path, 'utf8'))
+const json = (path) => JSON.parse(readFileSync(path, 'utf8'))
 const manifest = json('package.json')
 assert.match(manifest.name, /^@summertig\/[a-z0-9-]+$/)
 const npm = (args, cwd = process.cwd()) => {
   const cli = process.env.npm_execpath
   const cmd = cli ? process.execPath : 'npm'
   return execFileSync(cmd, cli ? [cli, ...args] : args, {
-    cwd, encoding: 'utf8', shell: !cli && process.platform === 'win32',
+    cwd,
+    encoding: 'utf8',
+    shell: !cli && process.platform === 'win32',
     stdio: ['ignore', 'pipe', 'inherit'],
   })
 }
-const digest = file => 'sha512-' + createHash('sha512').update(readFileSync(file)).digest('base64')
+const digest = (file) => 'sha512-' + createHash('sha512').update(readFileSync(file)).digest('base64')
 const dir = resolve('.release')
 mkdirSync(dir, { recursive: true })
 const temp = mkdtempSync(join(tmpdir(), 'plugin-test-'))
@@ -25,7 +37,7 @@ try {
   let archive = process.argv[2]
   if (!archive) {
     const [result] = JSON.parse(npm(['pack', '--json', '--pack-destination', temp]))
-    console.log(result.files.map(f => f.path).join('\n'))
+    console.log(result.files.map((f) => f.path).join('\n'))
     archive = join(temp, result.filename)
     assert.equal(digest(archive), result.integrity)
   }
@@ -42,19 +54,35 @@ try {
   assert.equal(pkg.version, manifest.version)
   assert.deepEqual(pkg.files, manifest.files)
   assert.deepEqual(pkg.exports, manifest.exports)
-  const targets = x => typeof x === 'string' ? [x] : Object.values(x ?? {}).flatMap(targets)
-  for (const path of [...(pkg.files || []), ...targets(pkg.exports), ...targets(pkg.bin),
-    pkg.main, pkg.icon, pkg.dsh?.bundle?.patch].filter(Boolean)) {
+  const targets = (x) => (typeof x === 'string' ? [x] : Object.values(x ?? {}).flatMap(targets))
+  for (const path of [
+    ...(pkg.files || []),
+    ...targets(pkg.exports),
+    ...targets(pkg.bin),
+    pkg.main,
+    pkg.icon,
+    pkg.dsh?.bundle?.patch,
+  ].filter(Boolean)) {
     const file = resolve(root, path)
     assert(realpathSync(file).startsWith(realpathSync(root) + sep), path)
-    if (statSync(file).isFile()) assert(readFileSync(file).equals(readFileSync(path)), 'Different from checkout: ' + path)
-    assert(statSync(file).isFile() || pkg.files?.includes(path) && statSync(file).isDirectory(), path)
+    if (statSync(file).isFile())
+      assert(readFileSync(file).equals(readFileSync(path)), 'Different from checkout: ' + path)
+    assert(statSync(file).isFile() || (pkg.files?.includes(path) && statSync(file).isDirectory()), path)
   }
   console.log(pkg.name, pkg.version, realpathSync(root))
   copyFileSync('scripts/smoke-installed.mjs', join(work, 'smoke.mjs'))
   execFileSync(process.execPath, ['smoke.mjs'], {
-    cwd: work, stdio: 'inherit', timeout: 30000,
+    cwd: work,
+    stdio: 'inherit',
+    timeout: 30000,
     env: { ...process.env, HOME: work, USERPROFILE: work, NODE_PATH: '', NODE_OPTIONS: '' },
+  })
+  copyFileSync('test/client.test.mjs', join(work, 'client.test.mjs'))
+  execFileSync(process.execPath, ['--test', 'client.test.mjs'], {
+    cwd: work,
+    stdio: 'inherit',
+    timeout: 30000,
+    env: { ...process.env, HOME: work, USERPROFILE: work, NODE_PATH: '', NODE_OPTIONS: '', DQR_INSTALLED: '1' },
   })
   assert.equal(digest(archive), integrity)
   if (!process.argv[2]) {

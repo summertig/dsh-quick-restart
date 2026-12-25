@@ -1,0 +1,182 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import vm from 'node:vm'
+import { readFileSync } from 'node:fs'
+const source = readFileSync(
+  new URL(
+    process.env.DQR_INSTALLED ? './node_modules/@summertig/dsh-quick-restart/client.js' : '../client.js',
+    import.meta.url,
+  ),
+  'utf8',
+)
+const flush = () => new Promise((resolve) => setImmediate(resolve))
+async function ui(busy = true) {
+  const calls = [],
+    timers = [],
+    opened = []
+  const env = { calls, opened, fail: '', work: { known: true, ids: busy ? ['a'] : [], background: 0 } }
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useEffect() {},
+    useState: () => [0, () => {}],
+  }
+  let factory, mount
+  const listeners = {}
+  env.input = () => listeners.keydown({ isTrusted: true })
+  vm.runInNewContext(source, {
+    window: {
+      addEventListener(k, f) {
+        listeners[k] = f
+      },
+      __ModuleLoader__: {
+        load(m) {
+          factory = m.factory
+        },
+      },
+    },
+    navigator: { language: 'zh' },
+    location: { protocol: 'dsh-app:' },
+    URLSearchParams,
+    setTimeout: (f, ms) => setTimeout(f, ms).unref(),
+    clearTimeout,
+    AbortController,
+    setInterval(f) {
+      timers.push(f)
+    },
+    clearInterval() {},
+    async fetch(url, options) {
+      const body = JSON.parse(options.body || '{}')
+      calls.push([url, body])
+      if (url.split('?')[0].endsWith(env.fail || 'none')) throw Error('offline')
+      if (url.endsWith('/restart')) env.op = { id: 'one', phase: body.mode === 'wait' ? 'waiting' : 'quitting' }
+      if (url.endsWith('/cancel')) env.op = { id: 'one', phase: 'cancelled', reason: 'cancelled' }
+      return { ok: true, json: async () => ({ ok: true, work: env.work, runId: 'host', operation: env.op }) }
+    },
+  })
+  factory((n) => (n === 'react' ? react : {})).apply({
+    slots: {
+      inject(_, f) {
+        f()
+      },
+      register(_, f) {
+        mount = f
+      },
+    },
+    sessions: {
+      list: {
+        getSnapshot: () => ({
+          phase: 'ready',
+          ids: ['a', 'b'],
+          byId: { a: { displayTitle: '构建任务' }, b: { retainedBy: { mainView: 1 } } },
+        }),
+      },
+    },
+    effect(f) {
+      f()
+    },
+    inject(_, f) {
+      f({ uiWorkspace: { openSession: (id) => opened.push(id) } })
+    },
+  })
+  await flush()
+  const render = () => {
+    const el = mount()
+    return el.type(el.props)
+  }
+  function walk(el) {
+    return !el || typeof el !== 'object' ? [] : [el, ...(el.children || []).flat(Infinity).flatMap(walk)]
+  }
+  env.button = (label) => {
+    const b = walk(render()).find(
+      (x) => x.type === 'button' && (x.props.title === label || x.children.includes(label)),
+    )
+    assert(b, label)
+    return b.props
+  }
+  env.click = (label) => {
+    const b = env.button(label)
+    assert(!b.disabled)
+    return b.onClick()
+  }
+  env.text = () => JSON.stringify(render())
+  env.poll = timers[0]
+  env.posts = () => calls.filter((c) => c[0].endsWith('/restart'))
+  return env
+}
+test('busy choices, current session, background reservation and actual cancel POST', async () => {
+  const u = await ui()
+  await u.click('重启 DSH')
+  assert.match(u.text(), /构建任务/)
+  assert.equal(u.posts().length, 0)
+  await u.click('任务结束后重启')
+  assert.equal(u.posts()[0][1].sessionId, 'b')
+  assert.equal(u.posts()[0][1].mode, 'wait')
+  await u.click('撤销预约')
+  assert.equal(u.calls.at(-1)[1].id, 'one')
+  assert.doesNotMatch(u.text(), /qr-mask/)
+})
+test('fast double click sends only one request and manual revoke closes status', async () => {
+  const u = await ui(false)
+  const click = u.button('重启 DSH').onClick
+  const first = click()
+  click()
+  assert.match(u.text(), /"disabled":true/)
+  await first
+  assert.equal(u.posts().length, 1)
+  assert.equal(u.posts()[0][1].mode, 'idle')
+  await u.click('撤销自动重开')
+  assert.match(u.text(), /已撤销/)
+})
+test('POST failure and transient GET failure never trap UI or replay POST', async () => {
+  const u = await ui(false)
+  u.fail = '/restart'
+  await u.click('重启 DSH')
+  assert.match(u.text(), /查看状态/)
+  u.fail = '/state'
+  await u.poll()
+  assert.match(u.text(), /返回会话/)
+  u.fail = ''
+  await u.click('查看状态')
+  assert.equal(u.posts().length, 1)
+  assert.doesNotMatch(u.text(), /qr-overlay/)
+})
+test('ready receipt restores existing session once without submitting new work', async () => {
+  const u = await ui(false)
+  u.op = { id: 'op', phase: 'ready', from: 'desktop', sessionId: 'a' }
+  await u.poll()
+  await u.poll()
+  assert.deepEqual(u.opened, ['a'])
+  assert.equal(u.posts().length, 0)
+})
+
+test('desktop input revokes pending relaunch, but typing while scheduled does not', async () => {
+  const u = await ui()
+  await u.click('重启 DSH')
+  await u.click('任务结束后重启')
+  u.input()
+  await flush()
+  assert.equal(u.calls.at(-1)[1].mode, 'wait')
+  u.op.phase = 'quitting'
+  await u.poll()
+  u.input()
+  await flush()
+  assert.equal(u.calls.at(-1)[0], '/dsh-quick-restart/cancel')
+})
+test('unknown tasks and active installation cannot silently trigger a restart', async () => {
+  const u = await ui(false)
+  u.work.known = false
+  await u.click('重启 DSH')
+  assert(u.button('任务结束后重启').disabled)
+  assert.equal(u.posts().length, 0)
+  u.work.installing = true
+  await u.poll()
+  assert(u.button('立即重启').disabled)
+})
+test('explicit now from busy menu goes to the host exactly once', async () => {
+  const u = await ui()
+  await u.click('重启 DSH')
+  await u.click('立即重启')
+  assert.equal(u.posts().length, 1)
+  assert.equal(u.posts()[0][1].mode, 'now')
+  assert.doesNotMatch(u.text(), /qr-mask/)
+})

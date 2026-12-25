@@ -1,65 +1,31 @@
-/* dsh-quick-restart · 客户端半片（Web 平台）
- *
- * 会话头右上角 utilities 区（conversation.session.header.utilities）「重启 DSH」图标按钮：
- *   点击 → 确认弹层（portal 到 body，避开 header 区 overflow 裁剪）→ POST /dsh-quick-restart/restart
- *   → 全屏「正在重启」覆盖层。宿主半片拉起孤儿脚本完成：完全退出 → 自动重开 → 把浏览器带回新地址。
- *   桌面内嵌窗口（dsh-app: 协议）不回连浏览器，窗口由 Electron 自动恢复。
- *   注意：该槽位 scope 为 session，仅在打开会话时渲染（宿主契约，同 better-sidebar 用法）。
- * 样式只用 --dsw-alias-* token（带浅色回退），明暗主题均可读。 */
+/* DSH quick restart · host-owned scheduling; never replay a failed POST. */
 window.__ModuleLoader__.load({
   id: '@summertig/dsh-quick-restart',
   factory(require) {
-    const React = require('react');
-    const h = React.createElement;
-    const { useState, useEffect, useCallback, useRef } = React;
-    let createPortal = null;
-    try { createPortal = require('react-dom').createPortal } catch (e) { createPortal = null }
+    const React = require('react')
+    const h = React.createElement
+    const { useState, useEffect } = React
+    let createPortal = null
+    try {
+      createPortal = require('react-dom').createPortal
+    } catch (e) {
+      createPortal = null
+    }
 
-    const API = '/dsh-quick-restart';
-
-    /* ---------- i18n：按浏览器语言自动中英切换（zh* → 中文，其余 → English） ---------- */
-    const TEXT = {
-      zh: {
-        btnTitle: '完全重启 DSH（退出后自动重开）',
-        btnAria: '完全重启 DSH',
-        slotLabel: '重启 DSH',
-        confirmTitle: '完全重启 DSH',
-        confirmBody: '将完全退出 DSH，再自动重新打开；正在运行的会话任务会被中断。',
-        confirmCancel: '取消',
-        confirmGo: '重启',
-        overlayTitle: 'DSH 正在重启…',
-        overlaySub: '完全退出后会自动重新打开，完成后将自动弹出 DSH 新窗口。',
-        overlayTip: '若在任务中断弹窗上点了取消，点下方按钮立即返回（95 秒后也会自动恢复）。',
-        overlayBack: '已在弹窗点了取消，返回',
-        errNotJson: '响应不是有效 JSON',
-        errArmFail: '重启脚本拉起失败',
-        errTimeout: '95 秒内未检测到 DSH 退出：若你在任务中断确认框上点了取消，本次重启已自动中止；也可重试。',
-        errCancelled: '已中止等待重启：若你在任务中断弹窗上点了取消，DSH 未退出，可重试或继续使用。',
-      },
-      en: {
-        btnTitle: 'Fully restart DSH (quit and relaunch)',
-        btnAria: 'Fully restart DSH',
-        slotLabel: 'Restart DSH',
-        confirmTitle: 'Fully restart DSH',
-        confirmBody: 'DSH will quit completely and relaunch automatically; running session tasks will be interrupted.',
-        confirmCancel: 'Cancel',
-        confirmGo: 'Restart',
-        overlayTitle: 'Restarting DSH…',
-        overlaySub: 'DSH will relaunch automatically after quitting; the browser is brought back to the new port when ready.',
-        overlayTip: 'If you cancelled on the task-interruption dialog, click below to return now (auto-recovers after 95s).',
-        overlayBack: 'Cancelled on the dialog, go back',
-        errNotJson: 'Response is not valid JSON',
-        errArmFail: 'Failed to launch the restart script',
-        errTimeout: 'DSH did not quit within 95s: if you cancelled on the task-interruption dialog, this restart was aborted; you can retry.',
-        errCancelled: 'Stopped waiting for restart: if you cancelled on the task-interruption dialog, DSH is still running; retry or continue working.',
-      },
-    };
-    const L = ((() => { try { return navigator.language || 'en' } catch (e) { return 'en' } })().toLowerCase().startsWith('zh') ? TEXT.zh : TEXT.en);
+    const API = '/dsh-quick-restart'
 
     const svcOf = (ctx, n) => {
-      try { if (ctx[n] && typeof ctx[n] === 'object') return ctx[n] } catch (e) { /* ignore */ }
-      try { return typeof ctx.get === 'function' ? ctx.get(n) : undefined } catch (e) { return undefined }
-    };
+      try {
+        if (ctx[n] && typeof ctx[n] === 'object') return ctx[n]
+      } catch (e) {
+        /* ignore */
+      }
+      try {
+        return typeof ctx.get === 'function' ? ctx.get(n) : undefined
+      } catch (e) {
+        return undefined
+      }
+    }
 
     /* Lucide refresh-cw 线性图标（stroke 风格对齐 DSW），hover 时旋转一圈 */
     const iconRestart = {
@@ -69,10 +35,23 @@ window.__ModuleLoader__.load({
         'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16',
         'M8 16H3v5',
       ],
-    };
+    }
     const Icon = ({ paths, size }) =>
-      h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
-        paths.map((d, i) => h('path', { key: i, d })));
+      h(
+        'svg',
+        {
+          width: size,
+          height: size,
+          viewBox: '0 0 24 24',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 2,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+          'aria-hidden': 'true',
+        },
+        paths.map((d, i) => h('path', { key: i, d })),
+      )
 
     const CSS = `
 .qr-head-btn{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:28px;padding:0;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-primary,#1c1f26);cursor:pointer;transition:background .15s ease}
@@ -93,194 +72,430 @@ window.__ModuleLoader__.load({
 .qr-btn-primary{border:1px solid transparent;background:var(--dsw-alias-button-primary-fill,#0f1115);color:var(--dsw-alias-label-primary-foreground,#fff)}
 .qr-btn-primary:hover{background:var(--dsw-alias-button-primary-hover,#43454a)}
 .qr-btn:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4675dc));outline-offset:1px}
-.qr-overlay{position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#1c1f26)}
-.qr-spinner{width:30px;height:30px;border-radius:50%;border:2.5px solid var(--dsw-alias-border-l2,#d0d4dc);border-top-color:var(--dsw-alias-label-primary,#1c1f26);animation:qr-spin .8s linear infinite}
-@keyframes qr-spin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion: reduce){.qr-spinner{animation:none}}
-.qr-overlay-title{margin:0;font-size:14px;font-weight:600}
-.qr-overlay-sub{margin:0;max-width:420px;text-align:center;font-size:12.5px;line-height:1.7;color:var(--dsw-alias-label-secondary,#6b7280)}
-.qr-overlay-tip{margin:0;max-width:420px;text-align:center;font-size:12px;line-height:1.7;color:var(--dsw-alias-label-caption,#9aa0ab)}
-.qr-overlay-cancel{margin-top:10px}
-`;
-
-    /* ---------- 确认弹层 ---------- */
-    const ConfirmLayer = ({ onConfirm, onCancel, error }) =>
-      h('div', { className: 'qr-mask', onClick: onCancel },
-        h('div', { className: 'qr-card', onClick: (e) => { try { e.stopPropagation() } catch (e2) { /* ignore */ } }, role: 'dialog', 'aria-modal': 'true', 'aria-label': L.confirmTitle },
-          h('p', { className: 'qr-card-title' }, L.confirmTitle),
-          error
-            ? h('p', { className: 'qr-card-body is-error' }, error)
-            : h('p', { className: 'qr-card-body' }, L.confirmBody),
-          h('div', { className: 'qr-card-actions' },
-            h('button', { type: 'button', className: 'qr-btn qr-btn-ghost', onClick: onCancel }, L.confirmCancel),
-            h('button', { type: 'button', className: 'qr-btn qr-btn-primary', onClick: onConfirm, autoFocus: true }, L.confirmGo),
-          ),
+.qr-head-btn{position:relative}
+.qr-badge{position:absolute;right:-6px;top:-5px;font-size:11px;background:#166752;color:white;padding:1px 4px;border-radius:8px}
+.qr-card{width:min(438px,calc(100vw - 32px))}
+.qr-card-title{font-size:16px}
+.qr-card-actions{flex-wrap:wrap}
+.qr-btn:disabled{opacity:.5;cursor:default}
+.qr-list{max-height:30vh;overflow:auto;padding-left:20px;font-size:13px;line-height:1.8;overflow-wrap:anywhere}
+.qr-status{position:fixed;bottom:24px;right:20px;z-index:99991;max-width:min(430px,calc(100vw - 64px));display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 16px;border:1px solid var(--dsw-alias-border-l2,#d0d4dc);background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#1c1f26);border-radius:12px;box-shadow:0 4px 20px #0002;font-size:13px}
+.qr-status span{flex:1 1 170px}
+`
+    const zh = (navigator.language || 'en').toLowerCase().startsWith('zh')
+    const t = (cn, en) => (zh ? cn : en)
+    const desktop = location.protocol === 'dsh-app:'
+    const title = t('重启 DSH', 'Restart DSH')
+    const waiting = t('任务结束后重启', 'Restart when idle')
+    const close = t('返回会话', 'Back to session')
+    const active = (op) => ['waiting', 'quitting'].includes(op?.phase)
+    const unavailable = t(
+      '暂时无法确认状态。可继续工作，稍后重查。',
+      'Status unknown. Keep working and check again.',
+    )
+    const errors = {
+      changed: t('任务状态已变化，请重新检查。', 'Work changed. Check again.'),
+      missing: t('安装包缺少 restart.js，请重新安装。', 'Missing restart.js. Reinstall the plugin.'),
+      install: t('插件安装中，请稍后重试。', 'Plugin installation in progress.'),
+      tooLate: t('未能确认撤销，请查看最新状态。', 'Cancellation not confirmed. Check status.'),
+      timeout: t('等待已满 30 分钟，已取消预约。', 'Schedule expired after 30 minutes.'),
+      'quit-wait': t('未检测到退出，已停止自动重开。', 'Quit timed out. Automatic relaunch stopped.'),
+      ready: t('未收到新宿主回执，请检查桌面窗口。', 'No new host reported ready. Check the desktop.'),
+      cancelled: t('已撤销自动重启', 'Automatic restart cancelled'),
+    }
+    function summary(s) {
+      const ids = new Set(s.work.ids)
+      const snap = snapshot()
+      for (const id of snap?.ids || []) if (snap.byId[id]?.running) ids.add(id)
+      return {
+        count: ids.size + s.work.background,
+        labels: [...ids].map(
+          (id) => snap?.byId?.[id]?.displayTitle || snap?.byId?.[id]?.title || t('后台会话', 'Session'),
         ),
-      );
-
-    /* ---------- 重启中覆盖层（宿主退出后页面断连，此层由已渲染 DOM 保持） ---------- */
-    const RestartOverlay = ({ onCancelWaiting }) =>
-      h('div', { className: 'qr-overlay' },
-        h('div', { className: 'qr-spinner' }),
-        h('p', { className: 'qr-overlay-title' }, L.overlayTitle),
-        h('p', { className: 'qr-overlay-sub' }, L.overlaySub),
-        h('p', { className: 'qr-overlay-tip' }, L.overlayTip),
-        onCancelWaiting
-          ? h('button', { type: 'button', className: 'qr-btn qr-btn-ghost qr-overlay-cancel', onClick: onCancelWaiting }, L.overlayBack)
-          : null,
-      );
-
-    /* ---------- 会话头右上角按钮 ---------- */
-    const HeaderButton = ({ hasRunning }) => {
-      const [confirming, setConfirming] = useState(false);
-      const [restarting, setRestarting] = useState(false);
-      const [error, setError] = useState('');
-      const pollTimer = useRef(null);
-      const onCancel = useCallback(() => { setConfirming(false); setError('') }, []);
-
-      const stopPoll = useCallback(() => {
-        if (pollTimer.current) { try { clearInterval(pollTimer.current) } catch (e) { /* ignore */ } pollTimer.current = null }
-      }, []);
-
-      useEffect(() => stopPoll, [stopPoll]);
-
-      useEffect(() => {
-        if (!confirming) return undefined;
-        const onKey = (e) => { try { if (e.key === 'Escape') onCancel() } catch (e2) { /* ignore */ } };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-      }, [confirming, onCancel]);
-
-      const doRestart = useCallback(async () => {
-        setConfirming(false);
-        setRestarting(true);
-        /* 桌面内嵌窗口（dsh-app: 协议）不回连浏览器；外部浏览器场景脚本会带新地址回来 */
-        const client = (() => { try { return location.protocol === 'dsh-app:' ? 'desktop' : 'browser' } catch (e) { return 'browser' } })();
-        let armedRunId = '';
-        try {
-          const r = await fetch(`${API}/restart`, {
+      }
+    }
+    let ctx,
+      workspace,
+      disposed = false,
+      busy = false,
+      revision = 0,
+      polling = false
+    let state,
+      notice = '',
+      dialog = false,
+      hidden = false,
+      fault = false,
+      lastResult = ''
+    const observers = new Set()
+    const refresh = () => {
+      if (!disposed) for (const f of observers) f((v) => v + 1)
+    }
+    function snapshot() {
+      try {
+        return ctx.sessions.list.getSnapshot()
+      } catch {
+        return null
+      }
+    }
+    function selected() {
+      const snap = snapshot()
+      return snap?.ids?.find((id) => snap.byId[id]?.retainedBy?.mainView) || ''
+    }
+    async function request(path, data) {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 5000)
+      try {
+        const response = await fetch(API + path, {
+          cache: 'no-store',
+          signal: controller.signal,
+          ...(data && {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ client }),
-          });
-          const d = await r.json().catch(() => ({ ok: false, reason: L.errNotJson }));
-          if (!d.ok) { setRestarting(false); setConfirming(true); setError(d.reason || L.errArmFail); return }
-          if (typeof d.runId === 'string' && d.runId.length > 0) armedRunId = d.runId;
-        } catch (e) {
-          /* 网络错误大概率是宿主已在退出；保持覆盖层，交给脚本收尾 */
-          try { console.warn('[dsh-quick-restart] restart POST failed:', (e && e.message) || e) } catch (e2) { /* ignore */ }
-          return;
+            body: JSON.stringify(data),
+          }),
+        })
+        const result = await response.json()
+        if (!result.ok || !response.ok) throw new Error(result.reason || 'network')
+        return result
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+    function accept(next) {
+      if (fault && !active(next.operation))
+        notice = t('连接已恢复，请查看重启状态。', 'Connection restored. Check status.')
+      if (next.work) state = next
+      else state = { ...state, ...next }
+      fault = false
+      const op = state.operation
+      if (active(op)) {
+        dialog = false
+        if (lastResult !== op.id) hidden = false
+        lastResult = op.id
+        notice = ''
+      } else if (op && lastResult !== op.id + op.phase) {
+        lastResult = op.id + op.phase
+        hidden = false
+        if (op.phase === 'ready') {
+          notice = t('DSH 已重启', 'DSH is ready')
+          if (op.reason === 'browser' || (op.from === 'browser' && !op.browserOpened))
+            notice += t(' · 浏览器未打开', ' · Browser not opened')
+          if (op.sessionId && op.from === (desktop ? 'desktop' : 'browser')) restore(op)
+        } else
+          notice = errors[op.reason] || t('重启未完成，请检查宿主状态。', 'Restart incomplete. Check the app.')
+      }
+      refresh()
+    }
+    function restore(op) {
+      const key = 'dqr.seen.' + op.id
+      try {
+        if (sessionStorage.getItem(key)) {
+          hidden = true
+          return
         }
-        /* arm 成功 ≠ 一定会重启：宿主可能在任务中断确认框上被用户取消退出。
-         * 轮询 state（与 restart.js 的 90 秒退出宽限对齐，留 5 秒余量）：
-         *   GET 失败     → 宿主退出中（正常路径），停轮询，保持覆盖层直到页面销毁；
-         *   runId 变化   → 新宿主已就绪，停轮询，页面即将被带回新地址/销毁；
-         *   95 秒仍连通且 runId 未变 → 重启被取消或退出失败，收起覆盖层并提示。 */
-        const startedAt = Date.now();
-        stopPoll();
-        pollTimer.current = setInterval(async () => {
-          if (Date.now() - startedAt > 95_000) {
-            stopPoll();
-            setRestarting(false);
-            setConfirming(true);
-            setError(L.errTimeout);
-            return;
-          }
+        sessionStorage.setItem(key, '1')
+      } catch {}
+      const since = Date.now()
+      const attempt = () => {
+        if (disposed || Date.now() - since > 12000 || state.operation?.id !== op.id) return
+        const snap = snapshot()
+        if (!workspace || !snap || snap.phase === 'pending') return setTimeout(attempt, 400)
+        if (snap.ids.includes(op.sessionId) && selected() !== op.sessionId) {
           try {
-            const s = await fetch(`${API}/state`, { cache: 'no-store' });
-            const data = await s.json().catch(() => null);
-            if (data && armedRunId && data.runId && data.runId !== armedRunId) stopPoll();
-          } catch (e) {
-            stopPoll();
+            workspace.openSession(op.sessionId)
+          } catch {}
+        }
+      }
+      attempt()
+    }
+    async function poll() {
+      if (disposed || busy || polling) return
+      polling = true
+      const id = revision
+      try {
+        const query = new URLSearchParams()
+        if (!desktop) query.set('client', 'browser')
+        if (!dialog && state && !active(state.operation)) query.set('brief', '1')
+        const next = await request('/state' + (query.size ? '?' + query : ''))
+        if (id === revision && !disposed) accept(next)
+      } catch {
+        if (id === revision && !disposed) {
+          fault = true
+          refresh()
+        }
+      } finally {
+        polling = false
+      }
+    }
+    async function act(action) {
+      if (busy || disposed) return
+      busy = true
+      revision++
+      notice = ''
+      hidden = false
+      refresh()
+      try {
+        if (action === 'open-status') {
+          const next = await request('/state')
+          accept(next)
+          if (!next.operation) notice = t('当前没有重启操作', 'No restart pending')
+          return
+        }
+        if (action === 'open') {
+          const next = await request('/state')
+          if (disposed) return
+          accept(next)
+          if (active(next.operation)) return
+          if (!next.work.known || next.work.installing || summary(next).count) {
+            dialog = true
+            return
           }
-        }, 3000);
-      }, [stopPoll]);
-
-      const cancelWaiting = useCallback(() => {
-        stopPoll();
-        setRestarting(false);
-        setConfirming(true);
-        setError(L.errCancelled);
-      }, [stopPoll]);
-
-      const onClick = useCallback(() => {
-        setError('');
-        /* 有正在运行的会话任务才弹确认；检测异常时保守弹确认（防误杀任务） */
-        let running = true;
-        try { running = hasRunning ? hasRunning() : true } catch (e) { running = true }
-        if (running) setConfirming(true); else doRestart();
-      }, [hasRunning, doRestart]);
-
-      /* header utilities 区容器 overflow 裁剪（契约注明 overlays must portal），弹层一律 portal 到 document.body */
-      const portal = (v) => (createPortal ? createPortal(v, document.body) : v);
-      return h(React.Fragment, null,
-        h('button', {
+          action = 'idle'
+        }
+        if (disposed) return
+        dialog = false
+        const result =
+          action === 'cancel'
+            ? await request('/cancel', { id: state.operation.id })
+            : await request('/restart', {
+                mode: action,
+                client: desktop ? 'desktop' : 'browser',
+                runId: state.runId,
+                sessionId: selected(),
+              })
+        if (!disposed) {
+          accept(result)
+          if (action === 'cancel') {
+            const cancelled = result.operation?.id
+            setTimeout(() => {
+              if (!disposed && state?.operation?.id === cancelled && !dialog) {
+                hidden = true
+                refresh()
+              }
+            }, 2600)
+          }
+        }
+      } catch (e) {
+        notice = errors[e.message] || unavailable
+        fault = !errors[e.message]
+      } finally {
+        busy = false
+        refresh()
+      }
+    }
+    const btn = (label, fn, primary, disabled = false) =>
+      h(
+        'button',
+        {
           type: 'button',
-          className: 'qr-head-btn',
-          title: L.btnTitle,
-          'aria-label': L.btnAria,
-          onClick,
+          className: 'qr-btn qr-btn-' + (primary ? 'primary' : 'ghost'),
+          disabled: busy || disabled,
+          onClick: fn,
         },
+        label,
+      )
+    function HeaderButton() {
+      const [, update] = useState(0)
+      useEffect(() => {
+        observers.add(update)
+        const escape = (e) => {
+          if (e.key === 'Escape' && dialog) {
+            dialog = false
+            refresh()
+          }
+        }
+        window.addEventListener('keydown', escape)
+        return () => {
+          observers.delete(update)
+          window.removeEventListener('keydown', escape)
+        }
+      }, [])
+      const op = state?.operation
+      const pending = active(op)
+      const scheduled = op?.phase === 'waiting'
+      const { count, labels } = state?.work ? summary(state) : { count: 0, labels: [] }
+      const work = state?.work
+      const heading = work?.installing
+        ? errors.install
+        : !work?.known
+          ? t('无法可靠读取任务状态', 'Task status unavailable')
+          : count
+            ? t('还有 ' + count + ' 项工作未结束', count + ' active or queued')
+            : t('正在确认空闲状态', 'Checking for idle')
+      const dismiss = () => {
+        dialog = false
+        hidden = true
+        refresh()
+      }
+      const portal = (v) => (createPortal ? createPortal(v, document.body) : v)
+      const progress = scheduled
+        ? t('已预约 · ', 'Scheduled · ') +
+          (count || !work?.known || work.installing ? heading : t('确认持续空闲后重启', 'Checking idle period'))
+        : t(
+            '等待 DSH 退出。若已在系统弹窗取消，请撤销自动重开。',
+            'Waiting for quit. If you cancelled in DSH, stop relaunch below.',
+          )
+      return h(
+        React.Fragment,
+        null,
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'qr-head-btn',
+            title: pending ? progress : title,
+            'aria-label': pending ? progress : title,
+            disabled: busy,
+            onClick: () => act('open'),
+          },
           h(Icon, { paths: iconRestart.paths, size: 17 }),
+          pending ? h('span', { className: 'qr-badge' }, scheduled ? count || '…' : '•') : null,
         ),
-        confirming ? portal(h(ConfirmLayer, { onConfirm: doRestart, onCancel, error })) : null,
-        restarting ? portal(h(RestartOverlay, { onCancelWaiting: cancelWaiting })) : null,
-      );
-    };
+        dialog
+          ? portal(
+              h(
+                'div',
+                { className: 'qr-mask', onClick: dismiss },
+                h(
+                  'div',
+                  {
+                    className: 'qr-card',
+                    role: 'dialog',
+                    'aria-modal': true,
+                    'aria-label': title,
+                    onClick: (e) => e.stopPropagation(),
+                  },
+                  h('p', { className: 'qr-card-title' }, heading),
+                  h(
+                    'ul',
+                    { className: 'qr-list' },
+                    labels.map((label, i) => h('li', { key: i }, label)),
+                    work.background
+                      ? h('li', null, t('后台作业', 'Background jobs') + ' × ' + work.background)
+                      : null,
+                  ),
+                  h(
+                    'p',
+                    { className: 'qr-card-body' },
+                    t(
+                      '连续空闲 5 秒后重启，等待 30 分钟后自动取消。立即重启可能中断任务，DSH 会按需确认。',
+                      'Restart after 5 idle seconds. Expires in 30 min. Restarting now may interrupt work. DSH may ask for confirmation.',
+                    ),
+                  ),
+                  h(
+                    'div',
+                    { className: 'qr-card-actions' },
+                    btn(t('取消', 'Cancel'), dismiss),
+                    btn(t('立即重启', 'Restart now'), () => act('now'), false, work.installing),
+                    btn(waiting, () => act('wait'), true, !work.known),
+                  ),
+                ),
+              ),
+            )
+          : null,
+        !dialog && !hidden && (notice || pending)
+          ? portal(
+              h(
+                'div',
+                { className: 'qr-status', role: 'status' },
+                h('span', null, fault ? notice || unavailable : pending ? progress : notice),
+                fault ? btn(t('查看状态', 'Check status'), () => act('open-status')) : null,
+                pending
+                  ? btn(scheduled ? t('撤销预约', 'Cancel schedule') : t('撤销自动重开', 'Stop relaunch'), () =>
+                      act('cancel'),
+                    )
+                  : null,
+                btn(close, dismiss),
+              ),
+            )
+          : null,
+      )
+    }
 
-    /* 必须声明依赖（summer-req-board 实测结论）：否则 apply 可能早于 slots 服务就绪；
-     * sessions 必须显式声明，否则运行时抛 cannot get property "sessions" without inject（better-sidebar 同款） */
     return {
       inject: ['slots', 'sessions'],
-      apply(ctx) {
-        /* ---------- 浏览器在场心跳（1.0.7 起） ----------
-         * 桌面内嵌环境（dsh-app:）不报；浏览器环境加载即报 + 每 60s 一次。
-         * 宿主半片据此在「桌面触发的重启」中也带回浏览器回连（5 分钟在场窗口）。 */
-        const isBrowserEnv = (() => { try { return location.protocol !== 'dsh-app:' } catch (e) { return true } })();
-        let heartbeatTimer = null;
-        if (isBrowserEnv) {
-          const beat = () => { try { fetch(`${API}/state?client=browser`, { cache: 'no-store' }).catch(() => {}) } catch (e) { /* ignore */ } };
-          beat();
-          heartbeatTimer = setInterval(beat, 60_000);
-        }
-        try { if (ctx.effect) ctx.effect(function () {
-          return () => { try { if (heartbeatTimer) clearInterval(heartbeatTimer) } catch (e) { /* ignore */ } }
-        }, 'dsh-quick-restart: browser heartbeat') } catch (e) { /* ignore */ }
-
-        const slots = svcOf(ctx, 'slots');
-        if (!slots || typeof slots.inject !== 'function' || typeof slots.register !== 'function') {
-          try { console.error('[dsh-quick-restart] slots 服务不可用，按钮未注册') } catch (e) { /* ignore */ }
-          return;
-        }
-        /* 是否有正在运行的会话任务：sessions.list 快照行的 running 位（宿主 live running-state，SessionSummary.running） */
-        const hasRunning = () => {
-          const snap = (() => { try { return ctx.sessions?.list?.getSnapshot?.() } catch (e) { return undefined } })();
-          if (!snap || !Array.isArray(snap.ids) || !snap.byId) throw new Error('sessions 快照不可用');
-          return snap.ids.some((id) => { const row = snap.byId[id]; return !!(row && row.running) });
-        };
-        let styleEl = null;
+      apply(context) {
+        ctx = context
+        workspace = svcOf(ctx, 'uiWorkspace')
         try {
-          styleEl = document.createElement('style');
-          styleEl.setAttribute('data-plugin', 'dsh-quick-restart');
-          styleEl.textContent = CSS;
-          document.head.appendChild(styleEl);
-        } catch (e) { /* ignore */ }
+          ctx.inject(['uiWorkspace'], (c) => {
+            workspace = c.uiWorkspace
+          })
+        } catch {}
+        ctx.effect(() => {
+          disposed = false
+          poll()
+          const timer = setInterval(poll, 3000)
+          // The native cancel button has no public event. Continuing to type or
+          // click in the desktop workspace after a quit request revokes relaunch.
+          const resume = (e) => {
+            if (
+              desktop &&
+              state?.operation?.phase === 'quitting' &&
+              e.isTrusted &&
+              !e.target?.closest?.('.qr-status,.qr-head-btn,.qr-mask')
+            )
+              act('cancel')
+          }
+          if (desktop) {
+            window.addEventListener?.('pointerdown', resume, true)
+            window.addEventListener?.('keydown', resume, true)
+          }
+          return () => {
+            disposed = true
+            clearInterval(timer)
+            window.removeEventListener?.('pointerdown', resume, true)
+            window.removeEventListener?.('keydown', resume, true)
+          }
+        })
+        const slots = svcOf(ctx, 'slots')
+        let styleEl = null
+        try {
+          styleEl = document.createElement('style')
+          styleEl.setAttribute('data-plugin', 'dsh-quick-restart')
+          styleEl.textContent = CSS
+          document.head.appendChild(styleEl)
+        } catch (e) {
+          /* ignore */
+        }
         try {
           /* conversation.session.header.utilities：会话头右侧工具区（list 槽位，owner props 为 marker-only）；
            * better-sidebar 同款用法；scope 为 session，仅在打开会话时渲染 */
           slots.inject('conversation.session.header.utilities', function () {
             return slots.register(
-               { name: 'conversation.session.header.utilities', id: 'dsh-quick-restart', order: -20, label: function () { return L.slotLabel } },
-              () => h(HeaderButton, { hasRunning }),
-            );
-          });
+              {
+                name: 'conversation.session.header.utilities',
+                id: 'dsh-quick-restart',
+                order: -20,
+                label: function () {
+                  return title
+                },
+              },
+              () => h(HeaderButton, {}),
+            )
+          })
         } catch (e) {
-          try { console.error('[dsh-quick-restart] 按钮注册失败', e) } catch (e2) { /* ignore */ }
+          try {
+            console.error('[dsh-quick-restart] 按钮注册失败', e)
+          } catch (e2) {
+            /* ignore */
+          }
         }
-        try { if (ctx.effect) ctx.effect(function () {
-          return () => { try { if (styleEl && styleEl.parentNode) styleEl.parentNode.removeChild(styleEl) } catch (e) { /* ignore */ } }
-        }, 'dsh-quick-restart: styles') } catch (e) { /* ignore */ }
+        try {
+          if (ctx.effect)
+            ctx.effect(function () {
+              return () => {
+                try {
+                  if (styleEl && styleEl.parentNode) styleEl.parentNode.removeChild(styleEl)
+                } catch (e) {
+                  /* ignore */
+                }
+              }
+            }, 'dsh-quick-restart: styles')
+        } catch (e) {
+          /* ignore */
+        }
       },
-    };
+    }
   },
-});
+})

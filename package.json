@@ -1,7 +1,7 @@
 {
   "name": "@summertig/dsh-quick-restart",
-  "version": "1.0.10",
-  "description": "One-click full restart for DSH (DeepSeek Harness): graceful quit, relaunch, desktop window restored; asks before interrupting running tasks, manual return after cancelling; hosted by a detached process. macOS & Windows desktop app. 会话头一键完全重启 DSH：优雅退出自动重开、桌面窗口恢复，任务运行中先确认、取消后可手动返回，独立进程托管收尾，支持 macOS 与 Windows 桌面端。",
+  "version": "1.1.0",
+  "description": "Restart DSH now or when idle, with cancellable scheduling and host readiness checks. DSH 任务结束后重启，支持撤销预约、空闲复查和重启结果提示。",
   "license": "MIT",
   "author": "summertig",
   "keywords": [
@@ -34,6 +34,7 @@
     "index.js",
     "client.js",
     "restart.js",
+    "operations.js",
     "cordis.patch.yml",
     "icon.svg",
     "README.md",
@@ -53,7 +54,7 @@
     }
   },
   "scripts": {
-    "test": "node --test test/restart.test.mjs",
+    "test": "node --test test/restart.test.mjs test/operations.test.mjs test/client.test.mjs",
     "check:release": "npm test && node scripts/verify-release.mjs",
     "prepublishOnly": "node -e \"console.error('Run npm run check:release and publish the verified .tgz only');process.exit(1)\""
   }

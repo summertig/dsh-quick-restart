@@ -128,7 +128,7 @@ function fakeActions(over = {}) {
 const tick = () => ({ now: (() => { let t = 0; return () => (t += 100) })() })
 /* 单测日志一律注入临时文件，绝不污染真实诊断日志 ~/.dsh/dsh-quick-restart.log */
 const logFile = join(tmp, 'test-restart.log')
-const opts = () => ({ stateFile, logFile, ...tick() })
+const opts = () => ({ stateFile, logFile, sleep: async () => {}, ...tick() })
 
 test('run: browser 主线——退出→重启→新 runId→回连新端口', async () => {
   const a = fakeActions()
@@ -189,13 +189,13 @@ test('run: relaunch 失败——stage=relaunch 并通知', async () => {
   assert.ok(a.calls.notify.some((m) => m.includes('重新启动 DSH 失败')))
 })
 
-test('run: 新会话超时未上报——ok 但不回连，通知含「从桌面窗口进入」', async () => {
+test('run: 新会话超时未上报——未就绪不能报告成功', async () => {
   const a = fakeActions({ relaunchDead: true }) /* relaunch 成功但宿主没起来报状态 */
   setState({ runId: 'old', port: 5275 })
   const r = await run({ ...opts(), actions: a, from: 'browser', readyTimeoutMs: 0 })
-  assert.deepEqual(r, { ok: true, reconnected: false })
+  assert.deepEqual(r, { ok: false, stage: 'ready' })
   assert.equal(a.calls.opens.length, 0)
-  assert.ok(a.calls.notify.some((m) => m.includes('从桌面窗口进入')))
+  assert.ok(a.calls.notify.some((m) => m.includes('未收到新宿主')))
 })
 
 test('run: 状态文件带 entryUrl 时回连用它（DSH 0.3.0 token 鉴权场景）', async () => {
@@ -289,5 +289,5 @@ test('selectEntryUrl: 选带 token 的 entry，无 token/空数组/异常输入�
   assert.equal(selectEntryUrl(null), '')
   assert.equal(selectEntryUrl([{ url: null }]), '')
   /* 多 entry 时选含 token 的那条 */
-  assert.equal(selectEntryUrl([{ url: 'http://a/' }, { url: 'http://b/?token=t1' }]), 'http://b/?token=t1')
+  assert.equal(selectEntryUrl([{ url: 'http://a/' }, { url: 'http://localhost:5600/?token=t1' }]), 'http://localhost:5600/?token=t1')
 })
