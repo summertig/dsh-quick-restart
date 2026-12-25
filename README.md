@@ -15,7 +15,7 @@ One-click full restart for DeepSeek Harness: quit gracefully, relaunch, and brin
 - **Task-safe**: checks live running state via the host; asks for confirmation only when a session task is running, and fails conservative (asks) rather than silently killing work.
 - **Cross-platform**: macOS and Windows desktop app, one cross-platform Node script; CI runs the suite on both, with Windows command-level smoke tests on a real runner.
 - **Orphan-script hosted**: the restart is carried out by a detached process, so it completes cleanly even as the host quits; graceful quit with a 90s window.
-- **Cancellation-friendly**: cancel on the host's task-interruption dialog and the UI recovers instead of spinning forever (polled detection + a manual "go back" button + 95s fallback).
+- **Cancellation-friendly**: after cancelling in the host dialog, use “go back” to dismiss the overlay. This stops UI polling only. The helper may still be waiting for exit.
 - **Hardened routes** (1.0.5+): loopback Host/Origin allowlist, same idea as the host's own internal checks — third-party web pages cannot probe or call the restart endpoint.
 
 **Install** (one line): `dsh plugin --profile desktop add @summertig/dsh-quick-restart` — replace `desktop` with your profile name, then restart DSH once. See the manual-install section below for pinning an exact version. UI language follows your browser (English / 中文).
@@ -30,7 +30,7 @@ One-click full restart for DeepSeek Harness: quit gracefully, relaunch, and brin
 | --- | --- | --- |
 | 运行中任务保护 | ✅ 先确认再重启，判定异常时保守处理 | 常缺失：直接重启 |
 | 重启过程托管 | ✅ 孤儿进程收尾，90 秒优雅退出宽限 | 依赖父进程，宿主退出即失联 |
-| 取消体验 | ✅ 界面自动恢复，不转圈卡死 | 无处理 |
+| 取消体验 | 在宿主取消后，可手动返回 | 无处理 |
 | 平台 | macOS / Windows 桌面端² | 多为单平台 |
 | 浏览器回连（次要场景¹） | ✅ DSH 0.2.x 自动登录带回；0.3.0+ 不弹 401 空页、降级为通知 | ❌ 停留在旧地址 |
 
@@ -49,7 +49,7 @@ One-click full restart for DeepSeek Harness: quit gracefully, relaunch, and brin
 
 - **位置**：会话标题栏右侧工具区，悬停提示「完全重启 DSH」，仅在打开会话时渲染。
 - **有任务正在运行** → 弹确认层，确认后才重启；**无任务** → 直接重启；判定异常时保守弹确认，绝不误杀。
-- **重启全程**：覆盖层提示「DSH 正在重启…」，由脱离进程组的孤儿脚本完成——优雅退出（90 秒宽限）→ 等待完全退出 → 重新启动；桌面窗口由 Electron 单实例自动恢复，取消后界面自动恢复不卡死。浏览器用户（次要场景）：DSH 0.2.x 自动登录带回新地址，0.3.0+ 暂不可用（见对比表脚注）。
+- **重启全程**：覆盖层提示「DSH 正在重启…」，由脱离进程组的孤儿脚本完成——优雅退出（90 秒宽限）→ 等待完全退出 → 重新启动；桌面窗口由 Electron 单实例自动恢复，在宿主弹窗中取消后，可点“已在弹窗点了取消，返回”收起等待层，再关闭插件确认框。此操作仅停止界面等待，后台脚本可能仍在等待宿主退出。浏览器用户（次要场景）：DSH 0.2.x 自动登录带回新地址，0.3.0+ 暂不可用（见对比表脚注）。
 
 ### 安装（desktop profile）
 

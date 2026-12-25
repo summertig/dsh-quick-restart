@@ -1,7 +1,7 @@
 {
   "name": "@summertig/dsh-quick-restart",
-  "version": "1.0.9",
-  "description": "One-click full restart for DSH (DeepSeek Harness): graceful quit, relaunch, desktop window restored; asks before interrupting running tasks, cancelled restarts recover cleanly; hosted by a detached process. macOS & Windows desktop app. 会话头一键完全重启 DSH：优雅退出自动重开、桌面窗口恢复，任务运行中先确认、取消即恢复不卡转圈，独立进程托管收尾，支持 macOS 与 Windows 桌面端。",
+  "version": "1.0.10",
+  "description": "One-click full restart for DSH (DeepSeek Harness): graceful quit, relaunch, desktop window restored; asks before interrupting running tasks, manual return after cancelling; hosted by a detached process. macOS & Windows desktop app. 会话头一键完全重启 DSH：优雅退出自动重开、桌面窗口恢复，任务运行中先确认、取消后可手动返回，独立进程托管收尾，支持 macOS 与 Windows 桌面端。",
   "license": "MIT",
   "author": "summertig",
   "keywords": [
@@ -27,13 +27,13 @@
     "./client": "./client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json",
-    "./restart.sh": "./restart.sh"
+    "./restart.js": "./restart.js"
   },
   "files": [
     "LICENSE",
     "index.js",
     "client.js",
-    "restart.sh",
+    "restart.js",
     "cordis.patch.yml",
     "icon.svg",
     "README.md",
@@ -51,5 +51,10 @@
         "@deepseek-ai/dsh-client-ui-sidebar"
       ]
     }
+  },
+  "scripts": {
+    "test": "node --test test/restart.test.mjs",
+    "check:release": "npm test && node scripts/verify-release.mjs",
+    "prepublishOnly": "node -e \"console.error('Run npm run check:release and publish the verified .tgz only');process.exit(1)\""
   }
 }

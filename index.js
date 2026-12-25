@@ -5,7 +5,7 @@
  *      供重启脚本在 DSH 完全重启后辨认“新会话已就绪”并拿到新端口（端口每次启动随机）。
  *   2. HTTP 路由 /dsh-quick-restart/*：
  *      GET  state            返回当前会话信息（并自愈式补写状态文件）
- *      POST restart          拉起包内 restart.sh 作为脱离进程组的孤儿进程（detached + unref），
+ *      POST restart          拉起包内 restart.js 作为脱离进程组的孤儿进程（detached + unref），
  *                            脚本负责“优雅退出 → 等完全退出 → 重新打开 → 浏览器回连新地址”。
  *
  * 访问控制（1.0.5 起）：路由带 Origin/Host 白名单校验——浏览器里打开的第三方网页无法再
@@ -34,7 +34,7 @@ const RUN_ID = `${process.pid}-${Date.now()}`
  * 旧版判定 from=desktop 即跳过浏览器回连，浏览器标签页被留在死地址上。
  * 机制：浏览器环境的 client 半片每 60 秒心跳一次 GET /state?client=browser 自报在场；
  * 宿主半片记录 lastBrowserSeen，arm 重启时若 5 分钟内浏览器在场，即使 from=desktop
- * 也经 env 嘱托 restart.sh 带回浏览器回连。纯桌面用户（从无浏览器访问）零打扰。 */
+ * 也经 env 嘱托 restart.js 带回浏览器回连。纯桌面用户（从无浏览器访问）零打扰。 */
 let lastBrowserSeen = 0
 
 /* DSH 0.3.0 起浏览器 GUI 带 token 鉴权：launch token 每次进程启动随机，签名 cookie 绑定
@@ -302,7 +302,7 @@ function scriptCandidates() {
 function armRestart(ctx, from) {
   const script = scriptCandidates().find((p) => existsSync(p))
   if (!script) {
-    trace('arm failed', `restart.sh 不存在，候选=${scriptCandidates().join(';')}`)
+    trace('arm failed', `restart.js 不存在，候选=${scriptCandidates().join(';')}`)
     return { ok: false, reason: `重启脚本缺失（已尝试 ${scriptCandidates().length} 个候选路径）` }
   }
   const reconnectBrowser = from === 'browser' || browserRecentlySeen(lastBrowserSeen)
