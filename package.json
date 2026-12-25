@@ -1,6 +1,6 @@
 {
   "name": "@summertig/dsh-quick-restart",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "description": "One-click full restart for DSH (DeepSeek Harness): quit, relaunch, and bring the browser back to the new random port. Task-safe. 会话头一键完全重启 DSH：退出自动重开，浏览器自动回连新地址（DSH 0.2.x 含自动登录），任务运行中先确认。",
   "license": "MIT",
   "author": "summertig",
@@ -27,13 +27,13 @@
     "./client": "./client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json",
-    "./restart.sh": "./restart.sh"
+    "./restart.js": "./restart.js"
   },
   "files": [
     "LICENSE",
     "index.js",
     "client.js",
-    "restart.sh",
+    "restart.js",
     "cordis.patch.yml",
     "icon.svg",
     "README.md",
@@ -51,5 +51,10 @@
         "@deepseek-ai/dsh-client-ui-sidebar"
       ]
     }
+  },
+  "scripts": {
+    "test": "node --test test/restart.test.mjs",
+    "check:release": "npm test && node scripts/verify-release.mjs",
+    "prepublishOnly": "node -e \"console.error('Run npm run check:release and publish the verified .tgz only');process.exit(1)\""
   }
 }

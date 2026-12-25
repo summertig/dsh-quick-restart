@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   pull_request:
 
 jobs:
@@ -18,7 +18,9 @@ jobs:
         with:
           node-version: 20
       - name: Unit tests (platform-pure + injected flows)
-        run: node --test test/
+        run: npm test
+      - name: Pack, install and exercise the installed plugin
+        run: node scripts/verify-release.mjs
       - name: Windows smoke — real tasklist / taskkill / cmd start
         if: runner.os == 'Windows'
         run: node scripts/smoke-win.mjs
