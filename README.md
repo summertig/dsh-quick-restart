@@ -1,40 +1,54 @@
-# dsh-quick-restart · DSH 快速重启按钮
+# DSH 快速重启 · 任务结束再重启
+
 
 [![npm](https://img.shields.io/npm/v/@summertig/dsh-quick-restart.svg)](https://www.npmjs.com/package/@summertig/dsh-quick-restart)
 [![npm downloads](https://img.shields.io/npm/dm/@summertig/dsh-quick-restart.svg)](https://www.npmjs.com/package/@summertig/dsh-quick-restart)
 [![license](https://img.shields.io/npm/l/@summertig/dsh-quick-restart.svg)](./LICENSE)
 
-在会话右上角重启 DeepSeek Harness。忙时可以预约，继续工作，随时撤销。适用于 macOS 和 Windows 桌面端。以下为 1.1.0 候选功能，npm 安装命令获取的是当前已发布版本。
+**更新了插件，另一个会话还在跑任务？** 点会话右上角的重启按钮，选择 **任务结束后重启**，就可以继续工作。DSH 会在任务结束、连续空闲 5 秒并再次确认后正常退出，随后自动重开桌面端。
 
-**Restart now or when idle.** The host watches live sessions, pending work and background jobs. An idle reservation expires after 30 minutes without forcing a quit. If you cancel in the native dialog, choose **Stop relaunch** to revoke the helper. Browser sign-in and session navigation depend on host services.
+**预约 30 分钟内有效。到期只取消预约，不会强制退出，也不会打断仍在运行的任务。**
 
-## 有任务时怎么用
+![悬停查看运行中、排队中和正在停止的任务，以及预约剩余时间](assets/market/tasks.png)
 
-- **任务结束后重启**。查看活动会话与后台作业数量。等待期间可以继续工作，右上角显示待完成数量。连续空闲 5 秒后再次检查，30 分钟仍不满足条件就取消。预约后只显示右上角角标，悬停或用 Tab 聚焦可查看任务清单，每 3 秒更新一次。浮窗显示“预约剩余”，到期只取消预约，不会强制重启。任务清空后才显示“距重启约几秒”，出现新任务就继续等待，预约到期时间不变。清单显示会话标题、后台作业及各自状态。移开鼠标或按 Esc 收起，再点一次带角标的重启按钮即可撤销。预约和撤销成功都不弹窗。
-- **立即重启**。可能中断任务，DSH 会按需进行系统确认。若无法可靠读取任务，插件禁用自动预约。默认 desktop 配置安装锁存在时禁止立即重启。
-- **取消退出**。原生弹窗没有稳定的取消回调。在系统弹窗取消退出后，点击右上角带圆点的重启按钮即可撤销自动重开。收到撤销确认后圆点消失。桌面工作区恢复输入时插件也会请求撤销。已发送的系统退出请求不能收回。
-- **重启结果**。等待系统确认、撤销成功和正常重启成功时不弹窗。新宿主注册插件后才确认就绪。重启失败、超时或撤销未确认时保留提醒。若工作区服务可用，尝试回到原会话，不会自动重发消息。外部浏览器只有在获得有效登录入口时才尝试打开。未登录时请从桌面进入。
-- **断网**。等待提示不阻塞工作，状态不明时可重查。不要重复提交。
+## 一个按钮，按当前任务状态选择
 
-### 安装（desktop profile）
+| 当前状态 | 你可以怎么做 |
+| --- | --- |
+| 空闲 | 点一次即可重启。退出前会再检查一次，避免刚开始的新任务被打断。 |
+| 有任务 | 先看哪些会话和后台作业还没结束，再选择预约、立即重启或取消。立即重启可能中断任务，DSH 会按需弹出系统确认框。 |
+| 已预约 | 右上角角标显示待完成数量。悬停或按 Tab 聚焦就能查看清单和预约剩余时间。再点一次即可撤销。 |
+| 任务已清空 | 浮窗显示预计重启倒计时。期间来了新任务就继续等待，原预约到期时间不变。 |
 
-**一键安装**：
+![有任务时可以先看清单，再决定是否重启](assets/market/choices.png)
+
+以上为插件界面示例，使用模拟任务。支持 macOS 和 Windows 桌面端，界面提供中文和英文。
+
+## 等待时可以继续工作
+
+- **跨会话查看进度。** 同一宿主的多个窗口共享一次预约。清单每 3 秒更新，区分运行中、排队中和正在停止的工作，无需逐个打开会话。倒计时每秒更新。
+- **正常操作不打扰。** 预约、撤销和重启成功时不弹出额外通知。退出超时、撤销未确认或重开失败时会提示。网络异常时可查看状态，插件不会自动重发重启请求。
+- **尽量回到原会话。** 独立进程等待 DSH 退出后重新打开应用，确认新宿主就绪。工作区服务可用时会尝试定位原会话，不重发消息。浏览器回连取决于宿主能否提供可用的登录入口。
+
+## 什么时候不会自动重启？
+
+任务状态无法确认、检测到插件安装锁或仍有待处理的工作时，预约会继续等待，直到条件满足或预约到期。状态无法读取时不能新建预约。插件不强杀 DSH。
+
+若你在系统确认框中取消了退出，回到会话后点击右上角带圆点的按钮即可请求撤销自动重开。若无法确认撤销，插件会提示你查看状态。恢复在桌面工作区输入时也会请求撤销。此操作只能阻止自动重开，无法收回已经发送的系统退出请求。
+
+## 安装
+
+在 DSH 插件市场搜索 `@summertig/dsh-quick-restart`，或在终端运行
 
 ```sh
 dsh plugin --profile desktop add @summertig/dsh-quick-restart
 ```
 
-（把 `desktop` 换成你实际使用的 profile 名；装完重启一次 DSH 生效。）
+使用其他配置时，将 `desktop` 换成对应的配置名。首次安装后完整退出并重新打开 DSH，在会话右上角找到重启按钮。预约和任务清单需要 **1.1.0 或更高版本**。
 
-**手动安装（npm，适合精确 pin 版本）**：
+## Quick restart for DeepSeek Harness
 
-1. `~/.dsh/profiles/desktop/package.json`：
-   - dependencies 增加 `"@summertig/dsh-quick-restart": "^1.0.0"`；
-   - `dsh.profile.bundles` 数组追加 `"@summertig/dsh-quick-restart"`；
-2. `cd ~/.dsh/profiles/desktop && pnpm install`
-3. 重启一次 DSH 生效。
-
-**开发模式（pnpm link 本机源码）**：dependencies 写 `"@summertig/dsh-quick-restart": "link:<本仓库路径>"`、bundles 写 `"@summertig/dsh-quick-restart"`——**用同名 link，不要改名挂 @local 伪 scope**（bundle 名与 client 半片注册 id 必须一致，改名即断：宿主半片正常、按钮不出现）。其余同上。
+Restart now from the session header, or choose **Restart when idle** to let work finish. Hover over the badge to see active sessions, queued work and background jobs. Click again to cancel. The schedule requires five continuous idle seconds and a final check. It expires after 30 minutes without forcing a quit. After relaunch, the plugin tries to return to your session. Available on macOS and Windows in English and Chinese.
 
 ## 维护与诊断
 

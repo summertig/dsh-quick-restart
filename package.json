@@ -1,14 +1,20 @@
 {
   "name": "@summertig/dsh-quick-restart",
   "version": "1.1.0",
-  "description": "Restart DSH now or when idle, with cancellable scheduling and host readiness checks. DSH 任务结束后重启，支持撤销预约、空闲复查和重启结果提示。",
+  "description": "DSH 快速重启。在会话右上角一键重启，或等任务结束后自动重启。悬停查看任务清单，随时撤销预约，到期不强制退出。Restart DeepSeek Harness now or when idle.",
   "license": "MIT",
   "author": "summertig",
   "keywords": [
     "dsh",
     "dsh-plugin",
     "deepseek-harness",
-    "restart"
+    "restart",
+    "quick-restart",
+    "restart-when-idle",
+    "background-jobs",
+    "快速重启",
+    "预约重启",
+    "任务结束后重启"
   ],
   "engines": {
     "node": ">=20",
@@ -38,7 +44,10 @@
     "cordis.patch.yml",
     "icon.svg",
     "README.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "screenshots.json",
+    "assets/market/tasks.png",
+    "assets/market/choices.png"
   ],
   "icon": "./icon.svg",
   "dsh": {

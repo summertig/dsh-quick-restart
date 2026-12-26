@@ -55,3 +55,9 @@ macOS 以 ELECTRON_RUN_AS_NODE 启动桌面可执行文件时，ps 仍显示 Dee
 - macOS 使用 Resources/runtime/primary-runtime/dependencies/node/bin/node。runtime/bin/node 是依赖环境变量的包装脚本，不能替代独立运行时。主进程必须是宿主的父进程且可执行文件路径一致。发出 NSRunningApplication.terminate 正常退出请求，保留系统任务确认。不能调用强制退出或把关窗口当退出。
 - macOS 定向检查原 PID、可执行文件路径和进程状态。其他同名进程不阻止重开。无定向信息时，进程列表过滤助手自己的 PID 和已退出进程。检查失败不能直接当作已退出。
 - 每次跨平台改造都应实际运行打包产物，以同名独立测试进程验证目标选择，再在获准的真实桌面点击按钮复验。日志须依次出现请求退出、原进程消失、请求拉起和新 runId 就绪。仅有 restart begin 或新窗口出现不足以验收。记录 helper 路径和目标 PID，禁止记录登录参数。
+
+## 市场展示与本地开发
+
+- 市场列表的中英文描述来自 awesome-dsh-plugin/awesome-dsh-plugin 的 `data/plugins/summertig__dsh-quick-restart.yml`。发布后按上游规则单独提交条目，保留原有权限说明。仅更新 npm 简介不会覆盖市场卡片。
+- 市场截图由仓库根目录 `screenshots.json` 指定。用实际安装包渲染，示例数据不得包含真实会话。改动时同步核对 README 相对路径、package.json 的 files 与最终压缩包，避免断图。
+- 需要固定版本时，desktop profile 的 dependencies 使用准确版本号，并在 dsh.profile.bundles 中登记同名包。开发调试可用同名 link 指向源码，不能改为 @local 别名。安装后完整重启。发布验收必须改用实际 tgz 隔离安装。
