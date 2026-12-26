@@ -129,6 +129,7 @@ test('busy choices, current session, background reservation and actual cancel PO
   const u = await ui()
   await u.click('重启 DSH')
   assert.match(u.text(), /构建任务/)
+  assert.match(u.text(), /到期只取消预约，不会强制重启/)
   assert.equal(u.posts().length, 0)
   await u.click('任务结束后重启')
   assert.equal(u.posts()[0][1].sessionId, 'b')
@@ -247,7 +248,7 @@ test('scheduled hover tracks live rows, hides stale data and keeps one-click can
   u.fail = ''
   u.work = { known: true, ids: [], background: 0 }
   await u.poll()
-  assert.match(u.text(), /确认持续空闲后重启/)
+  assert.match(u.text(), /连续空闲 5 秒后重启/)
   u.button('撤销预约').onBlur()
   assert.doesNotMatch(u.text(), /tooltip/)
   u.button('撤销预约').onFocus(anchor)
@@ -263,18 +264,22 @@ test('hover uses host time, separates expiry from idle recheck and never dispatc
   u.button('撤销预约').onMouseEnter({
     currentTarget: { getBoundingClientRect: () => ({ right: 580, bottom: 35 }) },
   })
-  assert.match(u.text(), /任务结束后重启 · 最多再等 30:00/)
+  assert.match(u.text(), /预约剩余 30:00 · 到期只取消预约，不会强制重启/)
   u.now = 1000
-  assert.match(u.text(), /任务结束后重启 · 最多再等 29:59/)
+  assert.match(u.text(), /预约剩余 29:59/)
   u.work.ids = []
   u.op.serverNow += 1000
   u.op.idleCheckAt = u.op.serverNow + 4000
   await u.poll()
-  assert.match(u.text(), /距重启约 4 秒/)
+  assert.match(u.text(), /距重启约 4 秒 · 有新任务就继续等待/)
   u.work.ids = ['a']
   await u.poll()
   assert.doesNotMatch(u.text(), /距重启约/)
   u.now = 1800000
-  assert.match(u.text(), /预约已到期/)
+  assert.match(u.text(), /预约时间已到，正在确认结果/)
+  u.op = { ...u.op, phase: 'expired', reason: 'timeout' }
+  await u.poll()
+  assert.match(u.text(), /预约已到期，已自动取消。DSH 未重启，运行中的任务不受影响/)
+  assert.doesNotMatch(u.text(), /qr-badge|tooltip/)
   assert.equal(u.posts().length, 0)
 })

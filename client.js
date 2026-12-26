@@ -103,7 +103,10 @@ window.__ModuleLoader__.load({
       missing: t('安装包缺少 restart.js，请重新安装。', 'Missing restart.js. Reinstall the plugin.'),
       install: t('插件安装中，请稍后重试。', 'Plugin installation in progress.'),
       tooLate: t('未能确认撤销，请查看最新状态。', 'Cancellation not confirmed. Check status.'),
-      timeout: t('等待已满 30 分钟，已取消预约。', 'Schedule expired after 30 minutes.'),
+      timeout: t(
+        '预约已到期，已自动取消。DSH 未重启，运行中的任务不受影响。',
+        'Schedule expired. DSH did not restart. Running tasks are unaffected.',
+      ),
       'quit-wait': t('未检测到退出，已停止自动重开。', 'Quit timed out. Automatic relaunch stopped.'),
       ready: t('未收到新宿主回执，请检查桌面窗口。', 'No new host reported ready. Check the desktop.'),
       cancelled: t('已撤销自动重启', 'Automatic restart cancelled'),
@@ -328,13 +331,20 @@ window.__ModuleLoader__.load({
       if (!Number.isFinite(op.deadline)) return null
       const now = Date.now() + clockOffset
       const left = Math.ceil((op.deadline - now) / 1000)
-      if (left <= 0) return t('预约已到期，正在核对状态', 'Time limit reached. Checking status')
+      if (left <= 0) return t('预约时间已到，正在确认结果', 'Time limit reached. Checking status')
       const mmss = [Math.floor(left / 60), left % 60].map((n) => String(n).padStart(2, '0')).join(':')
       if (!idle || !Number.isFinite(op.idleCheckAt) || op.idleCheckAt >= op.deadline)
-        return t('任务结束后重启 · 最多再等 ', 'Restart when idle · Max wait ') + mmss
+        return (
+          t('预约剩余 ', 'Schedule expires in ') +
+          mmss +
+          t(' · 到期只取消预约，不会强制重启', ' · Expiry cancels the schedule without forcing a restart')
+        )
       const seconds = Math.ceil((op.idleCheckAt - now) / 1000)
       return seconds > 0
-        ? t('距重启约 ' + seconds + ' 秒', 'Restart in about ' + seconds + 's')
+        ? t(
+            '距重启约 ' + seconds + ' 秒 · 有新任务就继续等待',
+            'Restart in about ' + seconds + 's if still idle',
+          )
         : t('正在复查空闲', 'Rechecking idle')
     }
     function HeaderButton() {
@@ -410,7 +420,7 @@ window.__ModuleLoader__.load({
         ? t('已预约 · ', 'Scheduled · ') +
           (count || !work?.known || work.installing
             ? heading
-            : t('确认持续空闲后重启', 'Checking idle period'))
+            : t('连续空闲 5 秒后重启', 'Restart after 5 idle seconds'))
         : t(
             '正在重启。若已在系统弹窗取消，请撤销自动重开。',
             'Waiting for quit. If you cancelled in DSH, stop relaunch below.',
@@ -501,8 +511,13 @@ window.__ModuleLoader__.load({
                     'p',
                     { className: 'qr-card-body' },
                     t(
-                      '连续空闲 5 秒后重启，等待 30 分钟后自动取消。立即重启可能中断任务，DSH 会按需确认。',
-                      'Restart after 5 idle seconds. Expires in 30 min. Restarting now may interrupt work. DSH may ask for confirmation.',
+                      '预约后，所有任务结束且连续空闲 5 秒才会重启。预约有效期为 30 分钟。到期只取消预约，不会强制重启。',
+                      'A scheduled restart requires 5 idle seconds after all tasks finish. After 30 minutes the schedule expires without forcing a restart.',
+                    ),
+                    h('br'),
+                    t(
+                      '选择“立即重启”可能中断任务，DSH 会按需确认。',
+                      'Restarting now may interrupt tasks. DSH may ask for confirmation.',
                     ),
                   ),
                   h(
