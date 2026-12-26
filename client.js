@@ -330,16 +330,12 @@ window.__ModuleLoader__.load({
       const left = Math.ceil((op.deadline - now) / 1000)
       if (left <= 0) return t('预约已到期，正在核对状态', 'Time limit reached. Checking status')
       const mmss = [Math.floor(left / 60), left % 60].map((n) => String(n).padStart(2, '0')).join(':')
-      const expiry = t('距预约失效 ', 'Expires in ') + mmss
-      if (!idle || !Number.isFinite(op.idleCheckAt) || op.idleCheckAt >= op.deadline) return expiry
+      if (!idle || !Number.isFinite(op.idleCheckAt) || op.idleCheckAt >= op.deadline)
+        return t('任务结束后重启 · 最多再等 ', 'Restart when idle · Max wait ') + mmss
       const seconds = Math.ceil((op.idleCheckAt - now) / 1000)
-      return (
-        expiry +
-        ' · ' +
-        (seconds > 0
-          ? t(seconds + ' 秒后复查空闲', 'Idle check in ' + seconds + 's')
-          : t('正在复查空闲', 'Rechecking idle'))
-      )
+      return seconds > 0
+        ? t('距重启约 ' + seconds + ' 秒', 'Restart in about ' + seconds + 's')
+        : t('正在复查空闲', 'Rechecking idle')
     }
     function HeaderButton() {
       const [, update] = useState(0)

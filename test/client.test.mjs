@@ -263,17 +263,17 @@ test('hover uses host time, separates expiry from idle recheck and never dispatc
   u.button('撤销预约').onMouseEnter({
     currentTarget: { getBoundingClientRect: () => ({ right: 580, bottom: 35 }) },
   })
-  assert.match(u.text(), /距预约失效 30:00/)
+  assert.match(u.text(), /任务结束后重启 · 最多再等 30:00/)
   u.now = 1000
-  assert.match(u.text(), /距预约失效 29:59/)
+  assert.match(u.text(), /任务结束后重启 · 最多再等 29:59/)
   u.work.ids = []
   u.op.serverNow += 1000
   u.op.idleCheckAt = u.op.serverNow + 4000
   await u.poll()
-  assert.match(u.text(), /4 秒后复查空闲/)
+  assert.match(u.text(), /距重启约 4 秒/)
   u.work.ids = ['a']
   await u.poll()
-  assert.doesNotMatch(u.text(), /秒后复查空闲/)
+  assert.doesNotMatch(u.text(), /距重启约/)
   u.now = 1800000
   assert.match(u.text(), /预约已到期/)
   assert.equal(u.posts().length, 0)
