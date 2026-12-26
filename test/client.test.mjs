@@ -154,7 +154,8 @@ test('fast double click sends only one request and manual revoke closes status',
   assert.equal(u.posts().length, 1)
   assert.equal(u.posts()[0][1].mode, 'idle')
   await u.click('撤销自动重开')
-  assert.match(u.text(), /已撤销/)
+  assert.doesNotMatch(u.text(), /qr-status|qr-badge/)
+  assert.equal(u.calls.at(-1)[1].id, 'one')
 })
 test('POST failure and transient GET failure never trap UI or replay POST', async () => {
   const u = await ui(false)
@@ -175,6 +176,7 @@ test('ready receipt restores existing session once without submitting new work',
   await u.poll()
   await u.poll()
   assert.deepEqual(u.opened, ['a'])
+  assert.doesNotMatch(u.text(), /qr-status/)
   assert.equal(u.posts().length, 0)
 })
 
@@ -207,7 +209,28 @@ test('explicit now from busy menu goes to the host exactly once', async () => {
   await u.click('立即重启')
   assert.equal(u.posts().length, 1)
   assert.equal(u.posts()[0][1].mode, 'now')
-  assert.doesNotMatch(u.text(), /qr-mask/)
+  assert.doesNotMatch(u.text(), /qr-mask|qr-status/)
+  assert.equal(u.button('撤销自动重开').className, 'qr-head-btn')
+  await u.click('撤销自动重开')
+  assert.equal(u.calls.at(-1)[0], '/dsh-quick-restart/cancel')
+  assert.equal(u.posts().length, 1)
+  assert.doesNotMatch(u.text(), /qr-badge|qr-status/)
+})
+
+test('failed revoke and quit timeout stay visible after a quiet restart request', async () => {
+  const u = await ui(false)
+  await u.click('重启 DSH')
+  assert.doesNotMatch(u.text(), /qr-status/)
+  u.fail = '/cancel'
+  await u.click('撤销自动重开')
+  assert.match(u.text(), /qr-status.*查看状态/)
+  u.op = { id: 'one', phase: 'expired', reason: 'quit-wait' }
+  await u.poll()
+  assert.match(u.text(), /qr-status.*未检测到退出/)
+  assert.doesNotMatch(u.text(), /qr-badge/)
+  u.op = { id: 'two', phase: 'ready', reason: 'browser' }
+  await u.poll()
+  assert.match(u.text(), /qr-status.*浏览器未打开/)
 })
 
 test('other windows see only the badge, stale cancellation never starts another restart', async () => {

@@ -109,7 +109,6 @@ window.__ModuleLoader__.load({
       ),
       'quit-wait': t('未检测到退出，已停止自动重开。', 'Quit timed out. Automatic relaunch stopped.'),
       ready: t('未收到新宿主回执，请检查桌面窗口。', 'No new host reported ready. Check the desktop.'),
-      cancelled: t('已撤销自动重启', 'Automatic restart cancelled'),
     }
     function summary(s) {
       const ids = new Set(s.work.ids)
@@ -183,7 +182,7 @@ window.__ModuleLoader__.load({
     let clockOffset = 0
     function accept(next) {
       if (Number.isFinite(next.operation?.serverNow)) clockOffset = next.operation.serverNow - Date.now()
-      if (fault && !active(next.operation))
+      if (fault && notice && !active(next.operation))
         notice = t('连接已恢复，请查看重启状态。', 'Connection restored. Check status.')
       if (next.work) state = next
       else state = { ...state, ...next }
@@ -197,20 +196,17 @@ window.__ModuleLoader__.load({
       } else if (op && lastResult !== op.id + op.phase) {
         lastResult = op.id + op.phase
         hidden = false
-        if (op.phase === 'cancelled' && op.mode === 'wait' && op.reason === 'cancelled') {
+        if (op.phase === 'cancelled' && op.reason === 'cancelled') {
           notice = ''
         } else if (op.phase === 'ready') {
-          notice = t('DSH 已重启', 'DSH is ready')
-          if (op.reason === 'browser' || (op.from === 'browser' && !op.browserOpened))
-            notice += t(' · 浏览器未打开', ' · Browser not opened')
+          notice =
+            op.reason === 'browser' || (op.from === 'browser' && !op.browserOpened)
+              ? t(
+                  'DSH 已重启，但浏览器未打开。请从桌面进入。',
+                  'DSH restarted, but the browser did not open. Use the desktop app.',
+                )
+              : ''
           if (op.sessionId && op.from === (desktop ? 'desktop' : 'browser')) restore(op)
-          const receiptId = op.id
-          setTimeout(() => {
-            if (!disposed && state?.operation?.id === receiptId && !fault) {
-              notice = ''
-              refresh()
-            }
-          }, 3200)
         } else
           notice =
             errors[op.reason] || t('重启未完成，请检查宿主状态。', 'Restart incomplete. Check the app.')
@@ -296,18 +292,7 @@ window.__ModuleLoader__.load({
                 runId: state.runId,
                 sessionId: selected(),
               })
-        if (!disposed) {
-          accept(result)
-          if (action === 'cancel' && result.operation?.mode !== 'wait') {
-            const cancelled = result.operation?.id
-            setTimeout(() => {
-              if (!disposed && state?.operation?.id === cancelled && !dialog) {
-                hidden = true
-                refresh()
-              }
-            }, 2600)
-          }
-        }
+        if (!disposed) accept(result)
       } catch (e) {
         notice = errors[e.message] || unavailable
         fault = !errors[e.message] || e.message === 'tooLate'
@@ -422,8 +407,8 @@ window.__ModuleLoader__.load({
             ? heading
             : t('连续空闲 5 秒后重启', 'Restart after 5 idle seconds'))
         : t(
-            '正在重启。若已在系统弹窗取消，请撤销自动重开。',
-            'Waiting for quit. If you cancelled in DSH, stop relaunch below.',
+            '正在等待 DSH 退出。若已取消退出，点击此处撤销自动重开。',
+            'Waiting for quit. If you cancelled in DSH, click here to stop relaunch.',
           )
       return h(
         React.Fragment,
@@ -439,11 +424,15 @@ window.__ModuleLoader__.load({
             onFocus: scheduled ? show : undefined,
             onBlur: hide,
             'aria-describedby': visible ? 'qr-work' : undefined,
-            'aria-label': scheduled ? t('撤销预约', 'Cancel schedule') : pending ? progress : title,
+            'aria-label': scheduled
+              ? t('撤销预约', 'Cancel schedule')
+              : pending
+                ? t('撤销自动重开', 'Stop relaunch')
+                : title,
             disabled: busy,
             onClick: () => {
               hide()
-              return act(scheduled ? 'cancel' : 'open')
+              return act(pending ? 'cancel' : 'open')
             },
           },
           h(Icon, { paths: iconRestart.paths, size: 17 }),
@@ -531,14 +520,13 @@ window.__ModuleLoader__.load({
               ),
             )
           : null,
-        !dialog && !hidden && (notice || (pending && !scheduled) || (scheduled && fault))
+        !dialog && !hidden && (notice || (scheduled && fault))
           ? portal(
               h(
                 'div',
                 { className: 'qr-status', role: 'status' },
                 h('span', null, notice || (fault ? unavailable : progress)),
                 fault ? btn(t('查看状态', 'Check status'), () => act('open-status')) : null,
-                pending && !scheduled ? btn(t('撤销自动重开', 'Stop relaunch'), () => act('cancel')) : null,
                 btn(close, dismiss),
               ),
             )
