@@ -1,11 +1,14 @@
-# DSH 快速重启 · 任务结束再重启
-
+# DSH 快速重启 · 一键重启，任务无忧
 
 [![npm](https://img.shields.io/npm/v/@summertig/dsh-quick-restart.svg)](https://www.npmjs.com/package/@summertig/dsh-quick-restart)
 [![npm downloads](https://img.shields.io/npm/dm/@summertig/dsh-quick-restart.svg)](https://www.npmjs.com/package/@summertig/dsh-quick-restart)
 [![license](https://img.shields.io/npm/l/@summertig/dsh-quick-restart.svg)](./LICENSE)
 
-**更新了插件，另一个会话还在跑任务？** 点会话右上角的重启按钮，选择 **任务结束后重启**，就可以继续工作。DSH 会在任务结束、连续空闲 5 秒并再次确认后正常退出，随后自动重开桌面端。
+**改完插件，一键重启。任务没跑完，预约重启。**
+
+在 DeepSeek Harness 会话右上角点一次，DSH 就能**优雅退出、自动重开**。独立进程负责等到桌面端完全退出后再启动，确认新宿主就绪后尝试回到原会话。使用浏览器时，若宿主提供可用的登录入口，插件还能自动回连新地址，省去查找端口的步骤。
+
+另一个会话还在跑任务？选择 **任务结束后重启**，就可以继续工作。所有任务结束、连续空闲 5 秒并复查通过后，插件才会发起自动重启。
 
 **预约 30 分钟内有效。到期只取消预约，不会强制退出，也不会打断仍在运行的任务。**
 
@@ -28,7 +31,7 @@
 
 - **跨会话查看进度。** 同一宿主的多个窗口共享一次预约。清单每 3 秒更新，区分运行中、排队中和正在停止的工作，无需逐个打开会话。倒计时每秒更新。
 - **正常操作不打扰。** 预约、撤销和重启成功时不弹出额外通知。退出超时、撤销未确认或重开失败时会提示。网络异常时可查看状态，插件不会自动重发重启请求。
-- **尽量回到原会话。** 独立进程等待 DSH 退出后重新打开应用，确认新宿主就绪。工作区服务可用时会尝试定位原会话，不重发消息。浏览器回连取决于宿主能否提供可用的登录入口。
+- **尽量回到原会话。** 工作区服务可用时，插件会尝试打开重启前的会话，不会重发消息或重复执行任务。浏览器无法自动登录时，请从桌面端进入。
 
 ## 什么时候不会自动重启？
 
@@ -48,7 +51,11 @@ dsh plugin --profile desktop add @summertig/dsh-quick-restart
 
 ## Quick restart for DeepSeek Harness
 
-Restart now from the session header, or choose **Restart when idle** to let work finish. Hover over the badge to see active sessions, queued work and background jobs. Click again to cancel. The schedule requires five continuous idle seconds and a final check. It expires after 30 minutes without forcing a quit. After relaunch, the plugin tries to return to your session. Available on macOS and Windows in English and Chinese.
+Restart DeepSeek Harness from the session header. A separate helper waits for DSH to quit gracefully, then reopens the desktop app. Browser reconnection depends on the host providing a usable sign-in URL. If work is still running, choose **Restart when idle** to let work finish. Hover over the badge to see active sessions, queued work and background jobs. Click again to cancel. The schedule requires five continuous idle seconds and a final check. It expires after 30 minutes without forcing a quit. After relaunch, the plugin tries to return to your session. Available on macOS and Windows in English and Chinese.
+
+## 本机访问与权限
+
+插件通过 DSH 的 HTTP 接口查询任务状态、发起重启和撤销操作。插件自行检查请求中的目标地址和来源（Host 和 Origin），目前未接入 DSH 统一的路由准入机制。这些检查不能替代用户身份验证。请在可信的本机环境使用。
 
 ## 维护与诊断
 

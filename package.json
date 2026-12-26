@@ -1,7 +1,7 @@
 {
   "name": "@summertig/dsh-quick-restart",
   "version": "1.1.0",
-  "description": "DSH 快速重启。在会话右上角一键重启，或等任务结束后自动重启。悬停查看任务清单，随时撤销预约，到期不强制退出。Restart DeepSeek Harness now or when idle.",
+  "description": "DSH 快速重启。会话右上角一键完整重启，优雅退出、自动重开。可预约任务结束后自动重启，悬停查看任务清单，一键撤销预约。Restart DeepSeek Harness gracefully now or when idle.",
   "license": "MIT",
   "author": "summertig",
   "keywords": [
