@@ -177,7 +177,9 @@ window.__ModuleLoader__.load({
         clearTimeout(timer)
       }
     }
+    let clockOffset = 0
     function accept(next) {
+      if (Number.isFinite(next.operation?.serverNow)) clockOffset = next.operation.serverNow - Date.now()
       if (fault && !active(next.operation))
         notice = t('连接已恢复，请查看重启状态。', 'Connection restored. Check status.')
       if (next.work) state = next
@@ -322,6 +324,23 @@ window.__ModuleLoader__.load({
         },
         label,
       )
+    function countdown(op, idle) {
+      if (!Number.isFinite(op.deadline)) return null
+      const now = Date.now() + clockOffset
+      const left = Math.ceil((op.deadline - now) / 1000)
+      if (left <= 0) return t('预约已到期，正在核对状态', 'Time limit reached. Checking status')
+      const mmss = [Math.floor(left / 60), left % 60].map((n) => String(n).padStart(2, '0')).join(':')
+      const expiry = t('距预约失效 ', 'Expires in ') + mmss
+      if (!idle || !Number.isFinite(op.idleCheckAt) || op.idleCheckAt >= op.deadline) return expiry
+      const seconds = Math.ceil((op.idleCheckAt - now) / 1000)
+      return (
+        expiry +
+        ' · ' +
+        (seconds > 0
+          ? t(seconds + ' 秒后复查空闲', 'Idle check in ' + seconds + 's')
+          : t('正在复查空闲', 'Rechecking idle'))
+      )
+    }
     function HeaderButton() {
       const [, update] = useState(0)
       const [tip, setTip] = useState(null)
@@ -371,6 +390,11 @@ window.__ModuleLoader__.load({
       const pending = active(op)
       const scheduled = op?.phase === 'waiting'
       const visible = scheduled && tip?.id === op.id
+      useEffect(() => {
+        if (!visible || fault) return
+        const interval = setInterval(() => update((v) => v + 1), 1000)
+        return () => clearInterval(interval)
+      }, [visible, fault])
       const { count, labels, rows = [] } = state?.work ? summary(state) : { count: 0, labels: [] }
       const work = state?.work
       const heading = work?.installing
@@ -434,6 +458,13 @@ window.__ModuleLoader__.load({
                   onMouseLeave: leave,
                 },
                 h('strong', null, fault ? unavailable : progress),
+                !fault && Number.isFinite(op.deadline)
+                  ? h(
+                      'small',
+                      { style: { fontVariantNumeric: 'tabular-nums' } },
+                      countdown(op, work?.known && !work.installing && !count),
+                    )
+                  : null,
                 !fault && work?.known && rows.length
                   ? h(
                       'ul',

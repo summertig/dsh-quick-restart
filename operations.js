@@ -162,9 +162,14 @@ export function coordinator({
       if (work.installing) return terminal('failed', 'install')
       dispatch()
     } else tick()
-    return op
+    return status()
   }
   function status() {
+    if (op?.phase === 'waiting') {
+      const serverNow = now()
+      const idleCheckAt = idleSince !== null && serverNow - previousSample <= 2500 ? idleSince + idleMs : null
+      return { ...op, serverNow, idleCheckAt }
+    }
     const r = read(resultFile)
     if (!op && r && now() - r.finished < 300000 && r.newRun === runId) return r
     return op

@@ -50,6 +50,7 @@ async function ui(busy = true) {
         },
       },
     },
+    Date: { now: () => env.now || 0 },
     navigator: { language: 'zh' },
     location: { protocol: 'dsh-app:' },
     URLSearchParams,
@@ -253,4 +254,27 @@ test('scheduled hover tracks live rows, hides stale data and keeps one-click can
   assert.match(u.text(), /tooltip/)
   await u.click('撤销预约')
   assert.doesNotMatch(u.text(), /tooltip|qr-badge|qr-status/)
+})
+
+test('hover uses host time, separates expiry from idle recheck and never dispatches', async () => {
+  const u = await ui()
+  u.op = { id: 'clock', phase: 'waiting', serverNow: 9000000, deadline: 10800000, idleCheckAt: null }
+  await u.poll()
+  u.button('撤销预约').onMouseEnter({
+    currentTarget: { getBoundingClientRect: () => ({ right: 580, bottom: 35 }) },
+  })
+  assert.match(u.text(), /距预约失效 30:00/)
+  u.now = 1000
+  assert.match(u.text(), /距预约失效 29:59/)
+  u.work.ids = []
+  u.op.serverNow += 1000
+  u.op.idleCheckAt = u.op.serverNow + 4000
+  await u.poll()
+  assert.match(u.text(), /4 秒后复查空闲/)
+  u.work.ids = ['a']
+  await u.poll()
+  assert.doesNotMatch(u.text(), /秒后复查空闲/)
+  u.now = 1800000
+  assert.match(u.text(), /预约已到期/)
+  assert.equal(u.posts().length, 0)
 })

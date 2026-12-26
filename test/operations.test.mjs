@@ -197,3 +197,17 @@ test('plugin unload removes the pending reservation', (t) => {
   f.advance(10)
   assert.equal(f.launched.length, 0)
 })
+
+test('waiting clock resets the idle check on new work without extending the deadline', (t) => {
+  const f = fixture(t)
+  const op = f.queue.start({ mode: 'wait' })
+  assert.equal(op.idleCheckAt, 5000)
+  f.work.ids = ['new']
+  f.advance(1)
+  assert.equal(f.queue.status().idleCheckAt, null)
+  f.work.ids = []
+  f.advance(1)
+  assert.equal(f.queue.status().serverNow, 2000)
+  assert.equal(f.queue.status().idleCheckAt, 7000)
+  assert.equal(f.queue.status().deadline, op.deadline)
+})
