@@ -48,8 +48,10 @@ async function ui(busy = true) {
       const body = JSON.parse(options.body || '{}')
       calls.push([url, body])
       if (url.split('?')[0].endsWith(env.fail || 'none')) throw Error('offline')
-      if (url.endsWith('/restart')) env.op = { id: 'one', phase: body.mode === 'wait' ? 'waiting' : 'quitting' }
-      if (url.endsWith('/cancel')) env.op = { id: 'one', phase: 'cancelled', reason: 'cancelled' }
+      if (url.endsWith('/restart'))
+        env.op = { id: 'one', mode: body.mode, phase: body.mode === 'wait' ? 'waiting' : 'quitting' }
+      if (url.endsWith('/cancel'))
+        env.op = { id: 'one', mode: env.op.mode, phase: 'cancelled', reason: 'cancelled' }
       return { ok: true, json: async () => ({ ok: true, work: env.work, runId: 'host', operation: env.op }) }
     },
   })
@@ -88,7 +90,9 @@ async function ui(busy = true) {
   }
   env.button = (label) => {
     const b = walk(render()).find(
-      (x) => x.type === 'button' && (x.props.title === label || x.children.includes(label)),
+      (x) =>
+        x.type === 'button' &&
+        (x.props.title === label || x.props['aria-label'] === label || x.children.includes(label)),
     )
     assert(b, label)
     return b.props
@@ -111,7 +115,13 @@ test('busy choices, current session, background reservation and actual cancel PO
   await u.click('任务结束后重启')
   assert.equal(u.posts()[0][1].sessionId, 'b')
   assert.equal(u.posts()[0][1].mode, 'wait')
+  assert.match(u.text(), /qr-badge/)
+  assert.doesNotMatch(u.text(), /qr-status|qr-mask/)
+  await u.poll()
+  const before = u.calls.length
   await u.click('撤销预约')
+  assert.equal(u.calls.length, before + 1)
+  assert.doesNotMatch(u.text(), /qr-status|qr-badge|qr-mask/)
   assert.equal(u.calls.at(-1)[1].id, 'one')
   assert.doesNotMatch(u.text(), /qr-mask/)
 })
@@ -179,4 +189,17 @@ test('explicit now from busy menu goes to the host exactly once', async () => {
   assert.equal(u.posts().length, 1)
   assert.equal(u.posts()[0][1].mode, 'now')
   assert.doesNotMatch(u.text(), /qr-mask/)
+})
+
+test('other windows see only the badge, stale cancellation never starts another restart', async () => {
+  const u = await ui(false)
+  u.op = { id: 'foreign', mode: 'wait', phase: 'waiting' }
+  await u.poll()
+  assert.match(u.text(), /qr-badge/)
+  assert.doesNotMatch(u.text(), /qr-status/)
+  u.fail = '/cancel'
+  await u.click('撤销预约')
+  assert.equal(u.calls.at(-1)[1].id, 'foreign')
+  assert.match(u.text(), /查看状态/)
+  assert.equal(u.posts().length, 0)
 })

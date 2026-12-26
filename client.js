@@ -176,11 +176,20 @@ window.__ModuleLoader__.load({
       } else if (op && lastResult !== op.id + op.phase) {
         lastResult = op.id + op.phase
         hidden = false
-        if (op.phase === 'ready') {
+        if (op.phase === 'cancelled' && op.mode === 'wait' && op.reason === 'cancelled') {
+          notice = ''
+        } else if (op.phase === 'ready') {
           notice = t('DSH 已重启', 'DSH is ready')
           if (op.reason === 'browser' || (op.from === 'browser' && !op.browserOpened))
             notice += t(' · 浏览器未打开', ' · Browser not opened')
           if (op.sessionId && op.from === (desktop ? 'desktop' : 'browser')) restore(op)
+          const receiptId = op.id
+          setTimeout(() => {
+            if (!disposed && state?.operation?.id === receiptId && !fault) {
+              notice = ''
+              refresh()
+            }
+          }, 3200)
         } else
           notice = errors[op.reason] || t('重启未完成，请检查宿主状态。', 'Restart incomplete. Check the app.')
       }
@@ -241,6 +250,8 @@ window.__ModuleLoader__.load({
           if (!next.operation) notice = t('当前没有重启操作', 'No restart pending')
           return
         }
+        // The badge is itself the undo action. Use the displayed ID, not a
+        // refreshed operation that might belong to another window.
         if (action === 'open') {
           const next = await request('/state')
           if (disposed) return
@@ -265,7 +276,7 @@ window.__ModuleLoader__.load({
               })
         if (!disposed) {
           accept(result)
-          if (action === 'cancel') {
+          if (action === 'cancel' && result.operation?.mode !== 'wait') {
             const cancelled = result.operation?.id
             setTimeout(() => {
               if (!disposed && state?.operation?.id === cancelled && !dialog) {
@@ -277,7 +288,7 @@ window.__ModuleLoader__.load({
         }
       } catch (e) {
         notice = errors[e.message] || unavailable
-        fault = !errors[e.message]
+        fault = !errors[e.message] || e.message === 'tooLate'
       } finally {
         busy = false
         refresh()
@@ -332,7 +343,7 @@ window.__ModuleLoader__.load({
         ? t('已预约 · ', 'Scheduled · ') +
           (count || !work?.known || work.installing ? heading : t('确认持续空闲后重启', 'Checking idle period'))
         : t(
-            '等待 DSH 退出。若已在系统弹窗取消，请撤销自动重开。',
+            '正在重启。若已在系统弹窗取消，请撤销自动重开。',
             'Waiting for quit. If you cancelled in DSH, stop relaunch below.',
           )
       return h(
@@ -343,10 +354,14 @@ window.__ModuleLoader__.load({
           {
             type: 'button',
             className: 'qr-head-btn',
-            title: pending ? progress : title,
-            'aria-label': pending ? progress : title,
+            title: scheduled
+              ? progress + t(' · 点击撤销预约', ' · Click to cancel')
+              : pending
+                ? progress
+                : title,
+            'aria-label': scheduled ? t('撤销预约', 'Cancel schedule') : pending ? progress : title,
             disabled: busy,
-            onClick: () => act('open'),
+            onClick: () => act(scheduled ? 'cancel' : 'open'),
           },
           h(Icon, { paths: iconRestart.paths, size: 17 }),
           pending ? h('span', { className: 'qr-badge' }, scheduled ? count || '…' : '•') : null,
@@ -393,18 +408,14 @@ window.__ModuleLoader__.load({
               ),
             )
           : null,
-        !dialog && !hidden && (notice || pending)
+        !dialog && !hidden && (notice || (pending && !scheduled) || (scheduled && fault))
           ? portal(
               h(
                 'div',
                 { className: 'qr-status', role: 'status' },
-                h('span', null, fault ? notice || unavailable : pending ? progress : notice),
+                h('span', null, notice || (fault ? unavailable : progress)),
                 fault ? btn(t('查看状态', 'Check status'), () => act('open-status')) : null,
-                pending
-                  ? btn(scheduled ? t('撤销预约', 'Cancel schedule') : t('撤销自动重开', 'Stop relaunch'), () =>
-                      act('cancel'),
-                    )
-                  : null,
+                pending && !scheduled ? btn(t('撤销自动重开', 'Stop relaunch'), () => act('cancel')) : null,
                 btn(close, dismiss),
               ),
             )

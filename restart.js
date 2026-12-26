@@ -69,14 +69,15 @@ export function system32(file) {
 export function aliveCommand(platform) {
   if (platform === 'win32')
     return { file: system32('tasklist.exe'), args: ['/FI', `IMAGENAME eq ${WIN_EXE}`, '/FO', 'CSV', '/NH'] }
-  if (platform === 'darwin') return { file: '/bin/ps', args: ['ax', '-o', 'ucomm='] }
-  return { file: '/usr/bin/ps', args: ['ax', '-o', 'ucomm='] }
+  if (platform === 'darwin') return { file: '/bin/ps', args: ['ax', '-o', 'pid=,stat=,ucomm='] }
+  return { file: '/usr/bin/ps', args: ['ax', '-o', 'pid=,stat=,ucomm='] }
 }
 
 /** 各平台「优雅退出命令」构造。win32 用不带 /F 的 taskkill：向 GUI 发 WM_CLOSE，
  *  行为与 mac osascript quit 对齐——有任务确认弹窗时 App 不退出，脚本轮询超时后放弃。 */
 export function quitCommand(platform) {
-  if (platform === 'win32') return { file: system32('taskkill.exe'), args: ['/IM', WIN_EXE] }
+  if (platform === 'win32')
+    return { file: system32('taskkill.exe'), args: ['/FI', 'PID ne ' + process.pid, '/IM', WIN_EXE] }
   if (platform === 'darwin') {
     return { file: '/usr/bin/osascript', args: ['-e', `tell application "${APP_NAME}" to quit`] }
   }
@@ -146,29 +147,71 @@ function runQuiet(cmd, extraEnv) {
   }
 }
 
+// Do not wait on the detached helper itself, including the Electron fallback.
+export function hasOtherApp(platform, output, self = process.pid) {
+  return output.split(/\r?\n/).some((line) => {
+    if (platform === 'win32') {
+      const row = line.trim().match(/^"([^"]+)","(\d+)"/)
+      return !!row && row[1] === WIN_EXE && Number(row[2]) !== self
+    }
+    const row = line.trim().match(/^(\d+)\s+(\S+)\s+(.+)$/)
+    if (!row || Number(row[1]) === self || row[2].includes('Z')) return false
+    return row[3] === APP_NAME || (platform === 'linux' && APP_NAME.startsWith(row[3]))
+  })
+}
+
+export function macQuit(pid, exe) {
+  if (
+    !Number.isSafeInteger(pid) ||
+    pid <= 1 ||
+    pid === process.pid ||
+    !exe?.endsWith('.app/Contents/MacOS/DeepSeek Harness')
+  )
+    throw Error('Invalid desktop identity')
+  // NSRunningApplication.terminate sends a normal application quit. No window
+  // close, accessibility permission, synthetic keypress or force termination.
+  return {
+    file: '/usr/bin/osascript',
+    args: [
+      '-l',
+      'JavaScript',
+      '-e',
+      `
+    ObjC.import('AppKit')
+    const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(${pid})
+    if (!app || app.executableURL.path.js !== ${JSON.stringify(exe)} || !app.terminate)
+      throw Error('Desktop did not accept quit')
+  `,
+    ],
+  }
+}
+
 export function platformActions(platform = process.platform) {
+  const pid = Number(process.env.DSH_QUICK_RESTART_APP_PID)
+  const exe = process.env.DSH_QUICK_RESTART_APP_EXE
+  const targeted = platform === 'darwin' && Number.isInteger(pid) && pid > 1 && !!exe
   return {
     dshAlive() {
+      if (targeted) {
+        const check = runQuiet({ file: '/bin/ps', args: ['-p', String(pid), '-o', 'stat=,comm='] })
+        if (!check || check.error || ![0, 1].includes(check.status)) throw Error('Desktop inspection failed')
+        const row = check.stdout.trim().match(/^(\S+)\s+(.+)$/)
+        return !!row && !row[1].includes('Z') && row[2] === exe
+      }
       const r = runQuiet(aliveCommand(platform))
-      if (!r || r.error) return false
-      const out = String(r.stdout || '')
-      if (platform === 'win32') return out.includes(WIN_EXE)
-      /* darwin/linux：ps ucomm/comm 逐行精确比对；linux comm 截断 15 字符，前缀匹配兜底 */
-      const lines = out
-        .split('\n')
-        .map((l) => l.trim())
-        .filter(Boolean)
-      return lines.some((l) => l === APP_NAME || (platform === 'linux' && APP_NAME.startsWith(l)))
+      if (!r || r.error || r.status !== 0) throw Error('Process inspection failed')
+      return hasOtherApp(platform, r.stdout)
     },
     quitApp() {
-      return runQuiet(quitCommand(platform))
+      return runQuiet(targeted ? macQuit(pid, exe) : quitCommand(platform))
     },
     relaunchApp(stateFile) {
       const target = resolveLaunchTarget(platform, stateFile)
       if (!target.app) return { ok: false }
       try {
         if (platform === 'darwin') {
-          const r = runQuiet({ file: '/usr/bin/open', args: ['-a', target.app] })
+          const bundle = targeted ? dirname(dirname(dirname(exe))) : target.app
+          const r = runQuiet({ file: '/usr/bin/open', args: ['-a', bundle] })
           return { ok: !r?.error && r?.status === 0 }
         }
         /* 本脚本由宿主以 ELECTRON_RUN_AS_NODE=1 拉起；relaunch 出的 App 若继承该变量
@@ -221,7 +264,9 @@ export async function run(opts = {}) {
   if (!valid()) return stopped()
   if (actions.dshAlive()) {
     if (!valid()) return stopped()
+    log('requesting graceful quit pid=' + (process.env.DSH_QUICK_RESTART_APP_PID || 'by-name'))
     const r = actions.quitApp()
+    log('quit request status=' + (r?.status ?? 'unknown'))
     if (!valid()) return stopped()
     if (!r || r.error || r.status) {
       if (/(-128|user canceled)/i.test(r?.stderr || '')) return stopped()
@@ -238,9 +283,11 @@ export async function run(opts = {}) {
     }
     await pause(QUIT_POLL_MS)
   }
-  await pause(1000)
+  log('desktop exited')
+  await pause(300)
   // Atomic race with POST /cancel. A consumed permit can never be reused.
   if (!valid() || (ticket && (readField(stateFile, 'runId') !== oldRun || !consume(ticket)))) return stopped()
+  log('requesting desktop launch')
   const relaunch = await actions.relaunchApp(stateFile)
   if (!relaunch.ok) {
     actions.notify('重新启动 DSH 失败，请手动打开 DSH')
@@ -292,6 +339,7 @@ export async function supervise(opts = {}) {
   } catch {
     result = { ok: false, stage: 'helper' }
   }
+  logTo(opts.logFile || LOG_FILE)('helper finished: ' + (result.stage || 'ready'))
   consume(ticket)
   const fresh = read(opts.stateFile || STATE_FILE)
   const phase = result.ok ? 'ready' : result.stage === 'cancelled' ? 'cancelled' : 'failed'

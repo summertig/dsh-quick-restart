@@ -32,7 +32,13 @@ child.spawn = (...args) => {
   })
 }
 syncBuiltinESMExports()
-const { apply } = await import(pkg)
+const { apply, helperRuntime } = await import(pkg)
+const { hasOtherApp } = await import(pkg + '/restart.js')
+assert.equal(hasOtherApp('darwin', process.pid + ' S DeepSeek Harness', process.pid), false)
+assert.equal(hasOtherApp('darwin', '153 S DeepSeek Harness', 154), true)
+const chosen = helperRuntime(join('Test.app', 'Contents', 'MacOS', 'DeepSeek Harness'), 'darwin', () => true)
+assert(chosen.exe.endsWith(join('dependencies', 'node', 'bin', 'node')))
+assert(!chosen.env.ELECTRON_RUN_AS_NODE)
 let route,
   busy = true
 const cleanups = []

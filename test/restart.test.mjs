@@ -28,7 +28,7 @@ test('aliveCommand: win32 走 tasklist 过滤 exe，darwin 走 /bin/ps，linux �
   assert.deepEqual(w.args, ['/FI', 'IMAGENAME eq DeepSeek Harness.exe', '/FO', 'CSV', '/NH'])
   const m = aliveCommand('darwin')
   assert.equal(m.file, '/bin/ps', 'macOS 的 ps 在 /bin/ps（/usr/bin/ps 不存在）')
-  assert.deepEqual(m.args, ['ax', '-o', 'ucomm='])
+  assert.deepEqual(m.args, ['ax', '-o', 'pid=,stat=,ucomm='])
   const l = aliveCommand('linux')
   assert.equal(l.file, '/usr/bin/ps')
 })
@@ -36,7 +36,7 @@ test('aliveCommand: win32 走 tasklist 过滤 exe，darwin 走 /bin/ps，linux �
 test('quitCommand: win32 taskkill 不带 /F（发 WM_CLOSE 优雅退出）', () => {
   const w = quitCommand('win32')
   assert.equal(w.file, system32('taskkill.exe'))
-  assert.deepEqual(w.args, ['/IM', 'DeepSeek Harness.exe'])
+  assert.deepEqual(w.args, ['/FI', 'PID ne '+process.pid, '/IM', 'DeepSeek Harness.exe'])
   assert.ok(!w.args.includes('/F'), '带 /F 即强杀，违背任务保护设计')
   const m = quitCommand('darwin')
   assert.equal(m.file, '/usr/bin/osascript')
@@ -290,4 +290,34 @@ test('selectEntryUrl: 选带 token 的 entry，无 token/空数组/异常输入�
   assert.equal(selectEntryUrl([{ url: null }]), '')
   /* 多 entry 时选含 token 的那条 */
   assert.equal(selectEntryUrl([{ url: 'http://a/' }, { url: 'http://localhost:5600/?token=t1' }]), 'http://localhost:5600/?token=t1')
+})
+
+test('helper and zombies cannot keep the desktop alive on macOS',async()=>{
+  const {hasOtherApp}=await import('../restart.js')
+  const list='  42 S DeepSeek Harness  \n 99 Z DeepSeek Harness\n5 S Other\n'
+  assert.equal(hasOtherApp('darwin',list,42),false)
+  assert.equal(hasOtherApp('darwin',list+' 55 S DeepSeek Harness\n',42),true)
+})
+test('helper on Windows is excluded by PID even when using the same executable',async()=>{
+  const {hasOtherApp}=await import('../restart.js')
+  const line='"DeepSeek Harness.exe","42","Console","1","123 K"'
+  assert.equal(hasOtherApp('win32',line,42),false)
+  assert.equal(hasOtherApp('win32',line,99),true)
+})
+test('macOS standalone node is selected instead of the GUI or wrapper script', async()=>{
+  const {helperRuntime}=await import('../index.js')
+  const app=join('DSH.app','Contents','MacOS','DeepSeek Harness')
+  const node=join('DSH.app','Contents','Resources','runtime','primary-runtime','dependencies','node','bin','node')
+  assert.deepEqual(helperRuntime(app,'darwin',file=>file===node),{exe:node,env:{}})
+  assert.equal(helperRuntime(app,'darwin',()=>false).env.ELECTRON_RUN_AS_NODE,'1')
+})
+test('macOS quit requires a matching application PID and executable and uses normal termination',async()=>{
+  const {macQuit}=await import('../restart.js')
+  const exe='/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness'
+  const script=macQuit(process.pid+1,exe).args.at(-1)
+  assert.match(script,/runningApplicationWithProcessIdentifier/)
+  assert.match(script,/app.terminate/)
+  assert.doesNotMatch(script,/forceTerminate|window.close/)
+  assert.throws(()=>macQuit(process.pid,exe))
+  assert.throws(()=>macQuit(1,exe))
 })

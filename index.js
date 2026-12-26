@@ -1,8 +1,8 @@
 /* Host API: GET state, POST restart (idle / wait / now), POST cancel (operation id).
  * Credentials and executable paths stay in the private helper handoff file. */
 import { coordinator, inspect, permit, save, active } from './operations.js'
-import { spawn } from 'node:child_process'
-import { appendFileSync, existsSync, statSync, writeFileSync, mkdirSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { accessSync, constants, appendFileSync, existsSync, statSync, writeFileSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -213,6 +213,37 @@ function writeState(ctx) {
 // Only use this installation. A linked profile must never mask an incomplete archive.
 const script = join(dirname(fileURLToPath(import.meta.url)), 'restart.js')
 
+// Electron in Node mode still has the GUI process name and can keep a Dock
+// indicator alive. Prefer the real bundled node, never the runtime/bin shim.
+export function helperRuntime(
+  executable,
+  platform,
+  usable = (file) => {
+    try {
+      accessSync(file, constants.X_OK)
+      return statSync(file).isFile()
+    } catch {
+      return false
+    }
+  },
+) {
+  const bin = dirname(executable)
+  const resources = platform === 'darwin' ? join(bin, '..', 'Resources') : join(bin, 'resources')
+  const node = join(resources, 'runtime', 'primary-runtime', 'dependencies', 'node')
+  const standalone = platform === 'win32' ? join(node, 'node.exe') : join(node, 'bin', 'node')
+  if (usable(standalone)) return { exe: standalone, env: {} }
+  return { exe: executable, env: { ELECTRON_RUN_AS_NODE: '1' } }
+}
+
+// The desktop host is a child of the actual Electron app. Bind only to a
+// verified parent that runs the same bundle, never a process found by name.
+export function desktopParent(exe = process.execPath, pid = process.ppid) {
+  if (process.platform !== 'darwin' || !exe.endsWith('.app/Contents/MacOS/DeepSeek Harness') || pid <= 1)
+    return null
+  const r = spawnSync('/bin/ps', ['-p', String(pid), '-o', 'comm='], { encoding: 'utf8', timeout: 1500 })
+  return r.status === 0 && r.stdout.trim() === exe ? pid : null
+}
+
 function armRestart(ctx, op, failed) {
   const { from } = op
   if (!existsSync(script)) {
@@ -221,17 +252,24 @@ function armRestart(ctx, op, failed) {
   }
   const reconnectBrowser = from === 'browser' || browserRecentlySeen(lastBrowserSeen)
   try {
-    /* 1.0.8 起重启脚本为跨平台 Node 脚本：宿主是 Electron，须以 ELECTRON_RUN_AS_NODE
-     * 让 process.execPath 表现为纯 node 解释器；不依赖 /bin/zsh（Windows 没有）。
-     * env 给最小集：HOME（win 也会被自动补 USERPROFILE 逻辑用不到，脚本自己兜底）、
-     * SystemRoot（win spawn 系统命令必需）、自定义两个嘱托变量。 */
+    const runtime = helperRuntime(process.execPath, process.platform)
+    const parent = desktopParent()
+    if (
+      process.platform === 'darwin' &&
+      process.execPath.endsWith('.app/Contents/MacOS/DeepSeek Harness') &&
+      !parent
+    )
+      throw Error('Cannot verify desktop parent')
     if (!writeState(ctx)) throw Error('Cannot persist restart state')
-    const child = spawn(process.execPath, [script, from], {
+    const child = spawn(runtime.exe, [script, from], {
       cwd: homedir(),
       detached: true,
       stdio: 'ignore',
       env: {
-        ELECTRON_RUN_AS_NODE: '1',
+        ...runtime.env,
+        ...(parent
+          ? { DSH_QUICK_RESTART_APP_PID: String(parent), DSH_QUICK_RESTART_APP_EXE: process.execPath }
+          : {}),
         DSH_QUICK_RESTART_TICKET: permit(op.id),
         HOME: process.env.HOME || homedir(),
         ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot || 'C:\\Windows' } : {}),
@@ -244,7 +282,7 @@ function armRestart(ctx, op, failed) {
     child.unref()
     trace(
       'restart armed',
-      `from=${from} reconnectBrowser=${reconnectBrowser} lastBrowserSeen=${lastBrowserSeen || 'never'} script=${script} orphanPid=${child.pid} runId=${RUN_ID}`,
+      `from=${from} reconnectBrowser=${reconnectBrowser} lastBrowserSeen=${lastBrowserSeen || 'never'} script=${script} helper=${runtime.exe} parent=${parent} orphanPid=${child.pid} runId=${RUN_ID}`,
     )
   } catch (e) {
     trace('arm failed', String((e && e.message) || e))

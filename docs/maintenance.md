@@ -6,7 +6,7 @@
 
 ## 关键行为与代码位置
 
-- client.js 使用 sessions.list 快照显示会话名称，以 retainedBy.mainView 识别原会话。运行中显示操作选择，空闲走 idle 二次检查。发送请求前加锁，单次请求 5 秒超时。网络错误后只查询状态，不重发 POST。每 3 秒查询一次，空闲时省略任务列表。客户关闭通知不影响宿主预约。
+- client.js 使用 sessions.list 快照显示会话名称，以 retainedBy.mainView 识别原会话。运行中显示操作选择，空闲走 idle 二次检查。发送请求前加锁，单次请求 5 秒超时。网络错误后只查询状态，不重发 POST。每 3 秒查询一次，空闲时省略任务列表。预约成功只显示角标。再次点击带角标的按钮按用户看到的操作 ID 撤销，清除角标。网络失败时必须提示未确认，不能误发新的重启。
 - index.js 注册 GET /dsh-quick-restart/state 和 POST /restart、/cancel（后两个路径同前缀）。state 仅返回 runId、任务摘要及操作，不返回登录 URL 和可执行文件路径。restart 必须带当前 runId、mode、client，sessionId 可选。idle 只在空闲时接受，wait 预约，now 为用户明确要求的立即重启。cancel 必须带本次操作 id。旧客户端缺少协议字段时拒绝，升级后请刷新旧页面。
 - operations.js 参考 DSH 0.3.0-rc.5 桌面宿主的退出检查。读取 agents.list() 的 running、inbox.nextTurn 和 nextStep，以及 jobs.list() 和各会话作业的 running、stopping。预约每秒重查，新增任务、状态未知、默认 desktop profile 的 package.json.lock 和采样长间隔会重置空闲计时。连续空闲 5 秒后再确认一次，30 分钟到期作废。服务不兼容时不自动派发。定时提醒等额外确认仍由 DSH 负责。其他 profile 的安装锁未覆盖。
 - 同一宿主一个操作，重复请求返回原操作。预约仅存在宿主内存，插件卸载时撤销。派发后宿主与分离进程竞争同一操作的 .permit 文件。撤销和最终重开前各自尝试删除，只有一个能成功。已经发给系统的退出请求无法撤回。原生弹窗没有稳定的取消回调，能识别的取消信号直接中止，否则在桌面恢复工作区输入时请求撤销，亦可点“撤销自动重开”。未得到撤销回执不能承诺停止。退出窗口最长 90 秒。
@@ -46,3 +46,12 @@ node scripts/verify-release.mjs .release/dsh-quick-restart-1.1.0.tgz
 ## 历史回归
 
 2026-12-05 两次出现本地包名残留，分别造成 patch 和客户端注册失败。2026-12-23 在 2bf458f 将 restart.sh 改为 restart.js 时遗漏了 files 和 exports。开发机加载过旧安装和源码 link，预演过滤掉清单，两个版本的 macOS CI 未获得运行器。1.0.8 和 1.0.9 都缺脚本。1.0.10 用真实包安装测试恢复。后续每次故障都须留下能在错误版本失败、修复后通过的自动化测试。
+
+
+## 2026-12-26 同名助手故障
+
+macOS 以 ELECTRON_RUN_AS_NODE 启动桌面可执行文件时，ps 仍显示 DeepSeek Harness。旧助手检查进程名时把自己算入，桌面已经退出也会等满 90 秒。手工从独立 Node 运行脚本不会复现。只用模拟 dshAlive 的成功用例会漏检。
+
+- macOS 使用 Resources/runtime/primary-runtime/dependencies/node/bin/node。runtime/bin/node 是依赖环境变量的包装脚本，不能替代独立运行时。主进程必须是宿主的父进程且可执行文件路径一致。发出 NSRunningApplication.terminate 正常退出请求，保留系统任务确认。不能调用强制退出或把关窗口当退出。
+- macOS 定向检查原 PID、可执行文件路径和进程状态。其他同名进程不阻止重开。无定向信息时，进程列表过滤助手自己的 PID 和已退出进程。检查失败不能直接当作已退出。
+- 每次跨平台改造都应实际运行打包产物，以同名独立测试进程验证目标选择，再在获准的真实桌面点击按钮复验。日志须依次出现请求退出、原进程消失、请求拉起和新 runId 就绪。仅有 restart begin 或新窗口出现不足以验收。记录 helper 路径和目标 PID，禁止记录登录参数。
