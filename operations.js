@@ -32,13 +32,18 @@ export function consume(file) {
 
 export function inspect(agents, jobs, installing = false) {
   const ids = new Set()
-  let background = 0
+  const queued = [],
+    backgroundJobs = []
   try {
     const roster = agents.list()
     if (!Array.isArray(roster)) throw Error()
     for (const a of roster) {
       if (!a.id || !['running', 'idle'].includes(a.status)) throw Error()
-      if (a.status === 'running' || a.inbox.nextTurn.length || a.inbox.nextStep.length) ids.add(a.id)
+      if (a.status === 'running') ids.add(a.id)
+      else if (a.inbox.nextTurn.length || a.inbox.nextStep.length) {
+        ids.add(a.id)
+        queued.push(a.id)
+      }
     }
     const seen = new Set()
     for (const a of [undefined, ...roster]) {
@@ -47,10 +52,17 @@ export function inspect(agents, jobs, installing = false) {
         if (job.status !== 'running' && job.status !== 'stopping') continue
         if (seen.has(job.id ?? job)) continue
         seen.add(job.id ?? job)
-        background++
+        backgroundJobs.push({ owner: typeof job.owner === 'string' ? job.owner : null, status: job.status })
       }
     }
-    return { known: true, ids: [...ids], background, installing }
+    return {
+      known: true,
+      ids: [...ids],
+      queued,
+      backgroundJobs,
+      background: backgroundJobs.length,
+      installing,
+    }
   } catch {
     return { known: false, ids: [], background: 0, installing }
   }

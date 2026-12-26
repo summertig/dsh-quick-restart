@@ -15,16 +15,32 @@ async function ui(busy = true) {
     timers = [],
     opened = []
   const env = { calls, opened, fail: '', work: { known: true, ids: busy ? ['a'] : [], background: 0 } }
+  const hooks = []
+  let cursor = 0
   const react = {
     createElement: (type, props, ...children) => ({ type, props, children }),
     useEffect() {},
-    useState: () => [0, () => {}],
+    useRef() {
+      return (hooks[cursor++] ??= {})
+    },
+    useState(initial) {
+      const i = cursor++
+      if (!(i in hooks)) hooks[i] = initial
+      return [
+        hooks[i],
+        (value) => {
+          hooks[i] = value
+        },
+      ]
+    },
   }
   let factory, mount
   const listeners = {}
   env.input = () => listeners.keydown({ isTrusted: true })
   vm.runInNewContext(source, {
     window: {
+      innerWidth: 600,
+      innerHeight: 400,
       addEventListener(k, f) {
         listeners[k] = f
       },
@@ -82,6 +98,7 @@ async function ui(busy = true) {
   })
   await flush()
   const render = () => {
+    cursor = 0
     const el = mount()
     return el.type(el.props)
   }
@@ -202,4 +219,38 @@ test('other windows see only the badge, stale cancellation never starts another 
   assert.equal(u.calls.at(-1)[1].id, 'foreign')
   assert.match(u.text(), /查看状态/)
   assert.equal(u.posts().length, 0)
+})
+
+test('scheduled hover tracks live rows, hides stale data and keeps one-click cancellation', async () => {
+  const u = await ui()
+  await u.click('重启 DSH')
+  await u.click('任务结束后重启')
+  const anchor = { currentTarget: { getBoundingClientRect: () => ({ right: 580, bottom: 35 }) } }
+  assert.doesNotMatch(u.text(), /tooltip/)
+  const before = u.calls.length
+  u.button('撤销预约').onMouseEnter(anchor)
+  assert.equal(u.calls.length, before)
+  assert.match(u.text(), /tooltip.*构建任务.*运行中/)
+  u.work = {
+    known: true,
+    ids: ['a'],
+    queued: ['a'],
+    background: 1,
+    backgroundJobs: [{ owner: 'a', status: 'stopping' }],
+  }
+  await u.poll()
+  assert.match(u.text(), /2 项.*构建任务.*排队中.*后台作业 1 · 构建任务.*正在停止/)
+  u.fail = '/state'
+  await u.poll()
+  assert.doesNotMatch(u.text(), /构建任务/)
+  u.fail = ''
+  u.work = { known: true, ids: [], background: 0 }
+  await u.poll()
+  assert.match(u.text(), /确认持续空闲后重启/)
+  u.button('撤销预约').onBlur()
+  assert.doesNotMatch(u.text(), /tooltip/)
+  u.button('撤销预约').onFocus(anchor)
+  assert.match(u.text(), /tooltip/)
+  await u.click('撤销预约')
+  assert.doesNotMatch(u.text(), /tooltip|qr-badge|qr-status/)
 })

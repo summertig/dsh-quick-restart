@@ -63,8 +63,15 @@ test('queued messages, running agents, stopping jobs and unknown state', () => {
       { id: 'b', status: 'running' },
     ],
   }
-  const jobs = { list: () => [{ id: 'j', status: 'stopping' }] }
-  assert.deepEqual(inspect(agents, jobs), { known: true, ids: ['a', 'b'], background: 1, installing: false })
+  const jobs = { list: () => [{ id: 'j', status: 'stopping', owner: 'a', label: 'sensitive command' }] }
+  assert.deepEqual(inspect(agents, jobs), {
+    known: true,
+    ids: ['a', 'b'],
+    queued: ['a'],
+    backgroundJobs: [{ owner: 'a', status: 'stopping' }],
+    background: 1,
+    installing: false,
+  })
   assert.equal(inspect(agents, null).known, false)
   assert.equal(inspect({ list: () => [{ status: 'unknown' }] }, jobs).known, false)
 })

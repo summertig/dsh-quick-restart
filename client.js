@@ -80,6 +80,11 @@ window.__ModuleLoader__.load({
 .qr-btn:disabled{opacity:.5;cursor:default}
 .qr-list{max-height:30vh;overflow:auto;padding-left:20px;font-size:13px;line-height:1.8;overflow-wrap:anywhere}
 .qr-status{position:fixed;bottom:24px;right:20px;z-index:99991;max-width:min(430px,calc(100vw - 64px));display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 16px;border:1px solid var(--dsw-alias-border-l2,#d0d4dc);background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#1c1f26);border-radius:12px;box-shadow:0 4px 20px #0002;font-size:13px}
+.qr-tasks{position:fixed;z-index:99991;width:min(330px,calc(100vw - 16px));padding:12px 14px;overflow:auto;font:13px/1.5 system-ui;box-shadow:0 6px 22px #0002;-webkit-app-region:no-drag}
+.qr-tasks ul{list-style:none;margin:8px 0 0;padding:5px 0;border-block:1px solid var(--dsw-alias-border-l2,#e5e7eb);max-height:36vh;overflow:auto;overscroll-behavior:contain}
+.qr-tasks li{display:flex;gap:12px;justify-content:space-between;padding:4px 0;overflow-wrap:anywhere}
+.qr-tasks small{flex:none;color:var(--dsw-alias-label-secondary,#636b78);font-size:12px}
+.qr-tasks>small{display:block;margin-top:8px}
 .qr-status span{flex:1 1 170px}
 `
     const zh = (navigator.language || 'en').toLowerCase().startsWith('zh')
@@ -107,12 +112,23 @@ window.__ModuleLoader__.load({
       const ids = new Set(s.work.ids)
       const snap = snapshot()
       for (const id of snap?.ids || []) if (snap.byId[id]?.running) ids.add(id)
-      return {
-        count: ids.size + s.work.background,
-        labels: [...ids].map(
-          (id) => snap?.byId?.[id]?.displayTitle || snap?.byId?.[id]?.title || t('后台会话', 'Session'),
-        ),
+      const name = (id) => snap?.byId?.[id]?.displayTitle || snap?.byId?.[id]?.title
+      const queued = new Set(s.work.queued)
+      const running = t('运行中', 'Running')
+      const rows = [...ids].map((id) => ({
+        label: name(id) || t('后台会话', 'Session'),
+        status: queued.has(id) && !snap?.byId?.[id]?.running ? t('排队中', 'Queued') : running,
+      }))
+      const labels = rows.map((row) => row.label)
+      for (let i = 0; i < s.work.background; i++) {
+        const job = s.work.backgroundJobs?.[i]
+        const owner = job?.owner && name(job.owner)
+        rows.push({
+          label: t('后台作业 ', 'Job ') + (i + 1) + (owner ? ' · ' + owner : ''),
+          status: job?.status === 'stopping' ? t('正在停止', 'Stopping') : running,
+        })
       }
+      return { count: rows.length, labels, rows }
     }
     let ctx,
       workspace,
@@ -191,7 +207,8 @@ window.__ModuleLoader__.load({
             }
           }, 3200)
         } else
-          notice = errors[op.reason] || t('重启未完成，请检查宿主状态。', 'Restart incomplete. Check the app.')
+          notice =
+            errors[op.reason] || t('重启未完成，请检查宿主状态。', 'Restart incomplete. Check the app.')
       }
       refresh()
     }
@@ -307,9 +324,36 @@ window.__ModuleLoader__.load({
       )
     function HeaderButton() {
       const [, update] = useState(0)
+      const [tip, setTip] = useState(null)
+      const timer = React.useRef()
+      const hold = () => clearTimeout(timer.current)
+      const hide = () => {
+        hold()
+        setTip(null)
+      }
+      const leave = () => {
+        hold()
+        timer.current = setTimeout(hide, 160)
+      }
+      const show = (e) => {
+        hold()
+        const rect = e.currentTarget.getBoundingClientRect()
+        const below = rect.bottom < window.innerHeight / 2
+        const offset = (below ? rect.bottom : window.innerHeight - rect.top) + 8
+        setTip({
+          id: op.id,
+          style: {
+            right: Math.max(8, Math.min(window.innerWidth - 338, window.innerWidth - rect.right)),
+            [below ? 'top' : 'bottom']: offset,
+            maxHeight: window.innerHeight - offset - 8,
+          },
+        })
+      }
       useEffect(() => {
         observers.add(update)
+        window.addEventListener('resize', hide)
         const escape = (e) => {
+          if (e.key === 'Escape') hide()
           if (e.key === 'Escape' && dialog) {
             dialog = false
             refresh()
@@ -317,6 +361,8 @@ window.__ModuleLoader__.load({
         }
         window.addEventListener('keydown', escape)
         return () => {
+          hold()
+          window.removeEventListener('resize', hide)
           observers.delete(update)
           window.removeEventListener('keydown', escape)
         }
@@ -324,7 +370,8 @@ window.__ModuleLoader__.load({
       const op = state?.operation
       const pending = active(op)
       const scheduled = op?.phase === 'waiting'
-      const { count, labels } = state?.work ? summary(state) : { count: 0, labels: [] }
+      const visible = scheduled && tip?.id === op.id
+      const { count, labels, rows = [] } = state?.work ? summary(state) : { count: 0, labels: [] }
       const work = state?.work
       const heading = work?.installing
         ? errors.install
@@ -341,7 +388,9 @@ window.__ModuleLoader__.load({
       const portal = (v) => (createPortal ? createPortal(v, document.body) : v)
       const progress = scheduled
         ? t('已预约 · ', 'Scheduled · ') +
-          (count || !work?.known || work.installing ? heading : t('确认持续空闲后重启', 'Checking idle period'))
+          (count || !work?.known || work.installing
+            ? heading
+            : t('确认持续空闲后重启', 'Checking idle period'))
         : t(
             '正在重启。若已在系统弹窗取消，请撤销自动重开。',
             'Waiting for quit. If you cancelled in DSH, stop relaunch below.',
@@ -354,18 +403,50 @@ window.__ModuleLoader__.load({
           {
             type: 'button',
             className: 'qr-head-btn',
-            title: scheduled
-              ? progress + t(' · 点击撤销预约', ' · Click to cancel')
-              : pending
-                ? progress
-                : title,
+            title: scheduled ? undefined : pending ? progress : title,
+            onMouseEnter: scheduled ? show : undefined,
+            onMouseLeave: scheduled ? leave : undefined,
+            onFocus: scheduled ? show : undefined,
+            onBlur: hide,
+            'aria-describedby': visible ? 'qr-work' : undefined,
             'aria-label': scheduled ? t('撤销预约', 'Cancel schedule') : pending ? progress : title,
             disabled: busy,
-            onClick: () => act(scheduled ? 'cancel' : 'open'),
+            onClick: () => {
+              hide()
+              return act(scheduled ? 'cancel' : 'open')
+            },
           },
           h(Icon, { paths: iconRestart.paths, size: 17 }),
-          pending ? h('span', { className: 'qr-badge' }, scheduled ? count || '…' : '•') : null,
+          pending
+            ? h('span', { className: 'qr-badge' }, scheduled ? (!fault && work?.known && count) || '…' : '•')
+            : null,
         ),
+        visible
+          ? portal(
+              h(
+                'div',
+                {
+                  id: 'qr-work',
+                  role: 'tooltip',
+                  className: 'qr-card qr-tasks',
+                  style: tip.style,
+                  onMouseEnter: hold,
+                  onMouseLeave: leave,
+                },
+                h('strong', null, fault ? unavailable : progress),
+                !fault && work?.known && rows.length
+                  ? h(
+                      'ul',
+                      null,
+                      rows.map(({ label, status }, i) =>
+                        h('li', { key: i }, h('span', null, label), h('small', null, status)),
+                      ),
+                    )
+                  : null,
+                h('small', null, t('点击重启按钮可撤销预约', 'Click the restart button to cancel')),
+              ),
+            )
+          : null,
         dialog
           ? portal(
               h(
