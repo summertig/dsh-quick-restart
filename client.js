@@ -12,7 +12,7 @@ window.__ModuleLoader__.load({
       createPortal = null
     }
 
-    const API = '/dsh-quick-restart'
+    const API = '/api/dsh-quick-restart'
 
     const svcOf = (ctx, n) => {
       try {
@@ -99,6 +99,11 @@ window.__ModuleLoader__.load({
       'Status unknown. Keep working and check again.',
     )
     const errors = {
+      unauthorized: t('DSH 登录已失效，请重新登录后刷新页面。', 'Sign in to DSH again and reload.'),
+      forbidden: t(
+        'DSH 拒绝了请求，请使用本机所有者会话。',
+        'Access denied. Use the local DSH owner session.',
+      ),
       changed: t('任务状态已变化，请重新检查。', 'Work changed. Check again.'),
       missing: t('安装包缺少 restart.js，请重新安装。', 'Missing restart.js. Reinstall the plugin.'),
       install: t('插件安装中，请稍后重试。', 'Plugin installation in progress.'),
@@ -172,6 +177,8 @@ window.__ModuleLoader__.load({
             body: JSON.stringify(data),
           }),
         })
+        if (response.status === 401) throw Error('unauthorized')
+        if (response.status === 403) throw Error('forbidden')
         const result = await response.json()
         if (!result.ok || !response.ok) throw new Error(result.reason || 'network')
         return result
@@ -245,8 +252,9 @@ window.__ModuleLoader__.load({
         if (!dialog && state && !active(state.operation)) query.set('brief', '1')
         const next = await request('/state' + (query.size ? '?' + query : ''))
         if (id === revision && !disposed) accept(next)
-      } catch {
+      } catch (e) {
         if (id === revision && !disposed) {
+          if (active(state?.operation) && errors[e.message]) notice = errors[e.message]
           fault = true
           refresh()
         }
@@ -295,7 +303,7 @@ window.__ModuleLoader__.load({
         if (!disposed) accept(result)
       } catch (e) {
         notice = errors[e.message] || unavailable
-        fault = !errors[e.message] || e.message === 'tooLate'
+        fault = !errors[e.message] || ['tooLate', 'unauthorized', 'forbidden'].includes(e.message)
       } finally {
         busy = false
         refresh()

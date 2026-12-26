@@ -64,6 +64,7 @@ async function ui(busy = true) {
     async fetch(url, options) {
       const body = JSON.parse(options.body || '{}')
       calls.push([url, body])
+      if (env.denied && url.endsWith('/restart')) return { ok: false, status: env.denied }
       if (url.split('?')[0].endsWith(env.fail || 'none')) throw Error('offline')
       if (url.endsWith('/restart'))
         env.op = { id: 'one', mode: body.mode, phase: body.mode === 'wait' ? 'waiting' : 'quitting' }
@@ -191,7 +192,7 @@ test('desktop input revokes pending relaunch, but typing while scheduled does no
   await u.poll()
   u.input()
   await flush()
-  assert.equal(u.calls.at(-1)[0], '/dsh-quick-restart/cancel')
+  assert.equal(u.calls.at(-1)[0], '/api/dsh-quick-restart/cancel')
 })
 test('unknown tasks and active installation cannot silently trigger a restart', async () => {
   const u = await ui(false)
@@ -212,7 +213,7 @@ test('explicit now from busy menu goes to the host exactly once', async () => {
   assert.doesNotMatch(u.text(), /qr-mask|qr-status/)
   assert.equal(u.button('撤销自动重开').className, 'qr-head-btn')
   await u.click('撤销自动重开')
-  assert.equal(u.calls.at(-1)[0], '/dsh-quick-restart/cancel')
+  assert.equal(u.calls.at(-1)[0], '/api/dsh-quick-restart/cancel')
   assert.equal(u.posts().length, 1)
   assert.doesNotMatch(u.text(), /qr-badge|qr-status/)
 })
@@ -305,4 +306,16 @@ test('hover uses host time, separates expiry from idle recheck and never dispatc
   assert.match(u.text(), /预约已到期，已自动取消。DSH 未重启，运行中的任务不受影响/)
   assert.doesNotMatch(u.text(), /qr-badge|tooltip/)
   assert.equal(u.posts().length, 0)
+})
+
+test('admission errors never fall back to raw routes or retry a restart', async () => {
+  for (const status of [401, 403]) {
+    const u = await ui(false)
+    u.denied = status
+    await u.click('重启 DSH')
+    assert.match(u.text(), status === 401 ? /重新登录/ : /所有者会话/)
+    await u.poll()
+    assert.ok(u.calls.every(([url]) => url.startsWith('/api/dsh-quick-restart/')))
+    assert.equal(u.posts().length, 1)
+  }
 })

@@ -6,7 +6,6 @@ import { syncBuiltinESMExports } from 'node:module'
 import { readFileSync, realpathSync, unlinkSync, existsSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { EventEmitter } from 'node:events'
 
@@ -39,16 +38,25 @@ assert.equal(hasOtherApp('darwin', '153 S DeepSeek Harness', 154), true)
 const chosen = helperRuntime(join('Test.app', 'Contents', 'MacOS', 'DeepSeek Harness'), 'darwin', () => true)
 assert(chosen.exe.endsWith(join('dependencies', 'node', 'bin', 'node')))
 assert(!chosen.env.ELECTRON_RUN_AS_NODE)
-let route,
-  busy = true
+const routes = new Map()
+let busy = true
 const cleanups = []
 const ctx = {
+  connection: {
+    fetch: {
+      register(route) {
+        assert(!routes.has(route.path))
+        routes.set(route.path, route)
+        cleanups.push(() => routes.delete(route.path))
+      },
+    },
+  },
   agents: { list: () => (busy ? [{ id: 'a', status: 'running' }] : []) },
   jobs: { list: () => [] },
   webServer: {
     port: 12345,
-    register(r) {
-      route = r
+    register() {
+      assert.fail('registered a raw HTTP route')
     },
     getOrigin: () => 'http://127.0.0.1:12345',
   },
@@ -62,23 +70,32 @@ const ctx = {
   on() {},
   emit() {},
 }
+assert.throws(() => apply({ ...ctx, connection: {} }), /Connection Fetch API required/)
 apply(ctx)
-assert.equal(route.path, '/dsh-quick-restart')
-async function request(path, data) {
-  const req = Object.assign(Readable.from(data ? [Buffer.from(JSON.stringify(data))] : []), {
-    url: route.path + '/' + path,
+const prefix = '/api/dsh-quick-restart/'
+assert.deepEqual(
+  [...routes.values()].map((r) => [r.path, r.methods, r.requestBody]),
+  ['state', 'restart', 'cancel'].map((s) => [prefix + s, [s === 'state' ? 'GET' : 'POST'], 'buffered']),
+)
+async function request(path, data, origin = 'dsh-app://app') {
+  const route = routes.get(prefix + path)
+  const req = new Request('http://127.0.0.1' + route.path, {
     method: data ? 'POST' : 'GET',
-    headers: { host: '127.0.0.1' },
+    headers: { host: '127.0.0.1', origin },
+    body: data ? JSON.stringify(data) : undefined,
   })
-  const res = {
-    setHeader() {},
-    end(data) {
-      this.body = JSON.parse(data)
-    },
-  }
-  await route.handler(req, res)
-  return res.body
+  const response = await route.fetch(req)
+  assert.equal(response.headers.get('cache-control'), 'no-store')
+  return response.json()
 }
+for (const path of ['state', 'restart', 'cancel']) {
+  assert.deepEqual(await request(path, path === 'state' ? null : {}, 'https://example.org'), {
+    ok: false,
+    reason: 'forbidden',
+  })
+}
+assert.equal((await request('restart', { mode: 'now', sessionId: 'a'.repeat(20001) })).reason, 'invalid')
+assert.equal(calls.length, 0)
 const advance = (ms) => {
   const old = Date.now()
   Date.now = () => old + ms
@@ -140,13 +157,15 @@ assert.equal(JSON.parse(readFileSync(stateFile)).runId, 'fresh')
 const result = JSON.parse(readFileSync(join(homedir(), '.dsh', 'dsh-quick-restart-receipt.json')))
 assert.equal(result.phase, 'ready')
 assert.equal(result.sessionId, 'original')
-for (const f of cleanups) f()
+for (const f of cleanups.splice(0)) f()
+assert.equal(routes.size, 0)
 apply(ctx)
 unlinkSync(script)
 const missing = await post('now')
 assert.equal(missing.reason, 'missing')
 assert.equal(calls.length, 4)
-for (const f of cleanups) f()
+for (const f of cleanups.splice(0)) f()
+assert.equal(routes.size, 0)
 console.log(
   'Installed bundle passed: state, busy/idle, schedule, duplicate, cancel, child supervisor, ready receipt, missing script',
 )

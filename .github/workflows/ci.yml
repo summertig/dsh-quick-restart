@@ -21,6 +21,8 @@ jobs:
         run: npm test
       - name: Pack, install and exercise the installed plugin
         run: node scripts/verify-release.mjs
+      - name: Test installed plugin with DSH 0.2 and 0.3 Connection
+        run: npm run check:connection
       - name: Windows smoke — real tasklist / taskkill / cmd start
         if: runner.os == 'Windows'
         run: node scripts/smoke-win.mjs

@@ -64,7 +64,8 @@
   },
   "scripts": {
     "test": "node --test test/restart.test.mjs test/operations.test.mjs test/client.test.mjs",
-    "check:release": "npm test && node scripts/verify-release.mjs",
-    "prepublishOnly": "node -e \"console.error('Run npm run check:release and publish the verified .tgz only');process.exit(1)\""
+    "check:release": "npm test && node scripts/verify-release.mjs && npm run check:connection",
+    "prepublishOnly": "node -e \"console.error('Run npm run check:release and publish the verified .tgz only');process.exit(1)\"",
+    "check:connection": "node scripts/check-connection.mjs"
   }
 }

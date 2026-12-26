@@ -2,12 +2,20 @@
  * Credentials and executable paths stay in the private helper handoff file. */
 import { coordinator, inspect, permit, save, active } from './operations.js'
 import { spawn, spawnSync } from 'node:child_process'
-import { accessSync, constants, appendFileSync, existsSync, statSync, writeFileSync, mkdirSync } from 'node:fs'
+import {
+  accessSync,
+  constants,
+  appendFileSync,
+  existsSync,
+  statSync,
+  writeFileSync,
+  mkdirSync,
+} from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const PREFIX = '/dsh-quick-restart'
+const PREFIX = '/api/dsh-quick-restart'
 const APP_NAME = 'DeepSeek Harness'
 const STATE_FILE = join(homedir(), '.dsh', 'dsh-quick-restart-state.json')
 const LOG_FILE = join(homedir(), '.dsh', 'dsh-quick-restart-host.log')
@@ -19,16 +27,13 @@ const RUN_ID = `${process.pid}-${Date.now()}`
  *
  * 场景：混合用户（桌面 App 工作中 + 浏览器同时开着 DSH 页面）从桌面点重启——
  * 旧版判定 from=desktop 即跳过浏览器回连，浏览器标签页被留在死地址上。
- * 机制：浏览器环境的 client 半片每 60 秒心跳一次 GET /state?client=browser 自报在场；
+ * 机制：浏览器环境的 client 定期通过状态查询自报在场；
  * 宿主半片记录 lastBrowserSeen，arm 重启时若 5 分钟内浏览器在场，即使 from=desktop
  * 也经 env 嘱托 restart.js 带回浏览器回连。纯桌面用户（从无浏览器访问）零打扰。 */
 let lastBrowserSeen = 0
 
 // Entry URLs are optional. No authenticated local URL means desktop only.
 let entryUrl = ''
-
-/* connection 服务经运行时注入后由 apply 的 inject 回调存到这里（0.2.x 专用通道）。 */
-let ctxInjectedConnection = null
 
 let registered = false
 
@@ -52,7 +57,7 @@ function fetchEntryUrl(ctx) {
     const origin = ws.getOrigin()
     const entries = []
     try {
-      const url = ctxInjectedConnection?.authenticatedUrl?.(origin)
+      const url = ctx.connection?.authenticatedUrl?.(origin)
       if (url) entries.push({ url })
     } catch {
       /* optional service */
@@ -87,39 +92,25 @@ function trace(tag, detail) {
   }
 }
 
-function json(res, status, payload) {
-  try {
-    res.statusCode = status
-    res.setHeader('Content-Type', 'application/json; charset=utf-8')
-    res.setHeader('Cache-Control', 'no-store')
-    res.end(JSON.stringify(payload))
-  } catch {
-    /* 已发送 */
-  }
+function json(status, payload) {
+  return Response.json(payload, { status, headers: { 'Cache-Control': 'no-store' } })
 }
 
-function readJsonBody(req, maxBytes = 20000) {
-  return new Promise((resolveBody, reject) => {
-    let size = 0
-    const chunks = []
-    req.on('data', (c) => {
-      size += c.length
-      if (size > maxBytes) {
-        reject(new Error('请求体过大'))
-        req.destroy()
-        return
-      }
-      chunks.push(c)
-    })
-    req.on('end', () => {
-      try {
-        resolveBody(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {})
-      } catch {
-        resolveBody({})
-      }
-    })
-    req.on('error', reject)
-  })
+async function readJsonBody(request) {
+  const limit = 20000
+  if (Number(request.headers.get('content-length')) > limit) return null
+  const chunks = []
+  let bytes = 0
+  for await (const chunk of request.body || []) {
+    bytes += chunk.byteLength
+    if (bytes > limit) return null
+    chunks.push(chunk)
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  } catch {
+    return null
+  }
 }
 
 function svcOf(ctx, n) {
@@ -135,18 +126,8 @@ function svcOf(ctx, n) {
   }
 }
 
-/* ---------- 访问校验（1.0.5 起） ----------
- *
- * 信任模型：Web 端口只监听本机回环、但端口可被本机进程探测，浏览器里打开的第三方网页
- * 可借跨源请求触达（GET state 探测 / POST restart 骚扰式重启）。防护原则：
- *   1. Host 头 hostname 必须是回环地址（127.0.0.1 / localhost / [::1]）—— 防公网域名
- *      经 DNS rebinding 指到本机后以浏览器同源身份通行；
- *   2. 带 Origin 的请求，Origin 必须是本机回环地址上的源，或宿主内嵌窗口源
- *      `dsh-app://app`（宿主自身对内部通道用的就是这个判定）；
- *   3. 不带 Origin 的请求（curl / restart 脚本 / 地址栏导航 / 同源 GET fetch）全部放行
- *      ——跨源 POST 在浏览器侧强制带 Origin，无 Origin 的 POST 只可能来自非浏览器客户端。
- * 被拒请求写宿主日志便于诊断误拦。导出纯函数以便离线单测。 */
-
+// Additional local-source restriction *after* Connection authenticates the owner.
+// The desktop IPC carrier may omit HTTP headers. Missing headers never grant admission here.
 const LOCAL_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
 
 function hostnameOf(hostHeader) {
@@ -164,7 +145,9 @@ function isLocalOrigin(origin) {
   if (origin === 'dsh-app://app') return true
   try {
     const u = new URL(origin)
-    return LOCAL_HOSTNAMES.has(u.hostname.toLowerCase()) || LOCAL_HOSTNAMES.has(`[${u.hostname.toLowerCase()}]`)
+    return (
+      LOCAL_HOSTNAMES.has(u.hostname.toLowerCase()) || LOCAL_HOSTNAMES.has(`[${u.hostname.toLowerCase()}]`)
+    )
   } catch {
     return false
   }
@@ -292,151 +275,117 @@ function armRestart(ctx, op, failed) {
 
 export const name = 'dsh-quick-restart'
 /* Cordis 宿主语义：声明后宿主保证 webServer 就绪才调用 apply（media-desk / summer-req-board 同款）。 */
-export const inject = ['webServer']
+export const inject = ['webServer', 'connection']
 
 export function apply(ctx) {
-  const start = () => {
-    if (typeof ctx.webServer?.register !== 'function') {
-      trace('routes skipped', 'webServer.register 不可用')
-      return
-    }
-    let tasks
-    try {
-      ctx.inject(['agents', 'jobs'], (c) => {
-        tasks = c
-        c.effect?.(() => () => {
-          if (tasks === c) tasks = undefined
-        })
+  const routes = ctx.connection?.fetch
+  if (typeof routes?.register !== 'function') throw new Error('DSH Connection Fetch API required')
+  let tasks
+  try {
+    ctx.inject(['agents', 'jobs'], (c) => {
+      tasks = c
+      c.effect?.(() => () => {
+        if (tasks === c) tasks = undefined
       })
-    } catch {
-      /* Older hosts cannot schedule without a trustworthy snapshot. */
-    }
-    const inspectNow = () => {
-      const installing = existsSync(join(homedir(), '.dsh', 'profiles', 'desktop', 'package.json.lock'))
-      return inspect(svcOf(tasks || ctx, 'agents'), svcOf(tasks || ctx, 'jobs'), installing)
-    }
-    const queue = coordinator({
-      runId: RUN_ID,
-      inspectNow,
-      launch: (op, failed) => armRestart(ctx, op, failed),
     })
-    ctx.effect(() => {
-      const timer = setInterval(() => queue.tick(), 1000)
-      timer.unref?.()
-      return () => {
-        registered = false
-        clearInterval(timer)
-        queue.dispose()
-      }
-    })
-    /* 0.2.x 官方姿势：运行时注入 connection 服务（web-app printUrl 同款）。
-     * 服务注入回调同步/异步皆可——最终 entryUrl 落盘，restart 轮询窗口内可见。 */
-    try {
-      ctx.inject(['connection'], (cctx) => {
-        const conn = cctx?.connection ?? null
-        ctxInjectedConnection = conn
-        trace('connection injected', `hasAuthenticatedUrl=${typeof conn?.authenticatedUrl === 'function'}`)
-        if (typeof conn?.authenticatedUrl === 'function') {
-          const fetched = fetchEntryUrl(ctx)
-          if (fetched) writeState(ctx)
-        }
-      })
-    } catch (e) {
-      trace('connection inject failed', String((e && e.message) || e))
-    }
-    /* 官方 entry-url 广播监听（global: true 豁免 webServer isolation——官方升级指南
-     * v0.2.2-rc.2 第 6 条钦点的豁免方式）。dsh web 模式（有 loader）：广播在全部插件
-     * settle 后 emit，token hook 先收、我们 global 监听器同轮收到带 token URL。
-     * desktop 模式（无 loader）：广播在 web-app apply 内同步 emit 且早于 token 行注册，
-     * entries 天然为空——desktop 上监听不到任何带 token entry（宿主机制锁死，
-     * 见 README「已知限制」）；apply 期的主动重入 emit 亦被 isolation 过滤（0 entries，
-     * web/desktop 一致——webtest 宿主实测）。 */
-    try {
-      ctx.on(
-        'webserver/entry-url',
-        (baseUrl, entries) => {
-          const url = selectEntryUrl(entries)
-          let matches = false
-          try {
-            matches = !!url && new URL(url).origin === new URL(baseUrl).origin
-          } catch {}
-          if (matches && url !== entryUrl) {
-            entryUrl = url
-            trace('entry url captured', 'via broadcast')
-            writeState(ctx)
-          }
-        },
-        { global: true },
-      )
-      trace('broadcast listener registered', 'global:true')
-    } catch (e) {
-      trace('broadcast listener failed', String((e && e.message) || e))
-    }
-    ctx.effect(
-      () =>
-        ctx.webServer.register({
-          kind: 'prefix',
-          path: PREFIX,
-          async handler(req, res) {
-            const url = new URL(req.url || '/', 'http://dsh.invalid')
-            const path = url.pathname
-            const method = req.method || 'GET'
-            const headers = req.headers || {}
-            const untrusted = requestTrustCheck(headers)
-            if (untrusted !== null) {
-              trace(
-                'request DENIED',
-                `${method} ${path} ${untrusted} ua=${String(headers['user-agent'] || '').slice(0, 120)}`,
-              )
-              json(res, 403, {
-                ok: false,
-                reason: `请求被访问校验拒绝（Request rejected by access check）：${untrusted}`,
-              })
-              return
-            }
-            if (method === 'POST') trace('request', `${method} ${path}`)
-            try {
-              if (method === 'GET' && path === `${PREFIX}/state`) {
-                if (url.searchParams.get('client') === 'browser') {
-                  lastBrowserSeen = Date.now() /* 浏览器在场心跳（自报） */
-                }
-                const operation = queue.status()
-                const brief = url.searchParams.has('brief') && !active(operation)
-                json(res, 200, { ok: true, runId: RUN_ID, work: brief ? undefined : inspectNow(), operation })
-                return
-              }
-              if (method === 'POST' && path === `${PREFIX}/restart`) {
-                const body = await readJsonBody(req)
-                const from = body && body.client === 'desktop' ? 'desktop' : 'browser'
-                const mode = body?.mode
-                if (!['wait', 'now', 'idle'].includes(mode) || body.runId !== RUN_ID) {
-                  json(res, 409, { ok: false, reason: 'stale' })
-                  return
-                }
-                const sessionId =
-                  typeof body.sessionId === 'string' && body.sessionId.length <= 180 ? body.sessionId : ''
-                const operation = queue.start({ mode, from, sessionId })
-                const ok = active(operation)
-                json(res, ok ? 200 : 409, { ok, runId: RUN_ID, operation, reason: operation.reason })
-                return
-              }
-              if (method === 'POST' && path === PREFIX + '/cancel') {
-                const body = await readJsonBody(req)
-                const ok = queue.cancel(body?.id)
-                json(res, ok ? 200 : 409, { ok, operation: queue.status(), reason: ok ? null : 'tooLate' })
-                return
-              }
-              json(res, 404, { ok: false, reason: 'not found' })
-            } catch (e) {
-              json(res, 500, { ok: false, reason: String((e && e.message) || e) })
-            }
-          },
-        }),
-      'dsh-quick-restart: routes',
-    )
-    registered = true
-    writeState(ctx)
-    trace('register ok', `prefix=${PREFIX}`)
+  } catch {
+    /* Older hosts cannot schedule without a trustworthy snapshot. */
   }
-  start()
+  const inspectNow = () => {
+    const installing = existsSync(join(homedir(), '.dsh', 'profiles', 'desktop', 'package.json.lock'))
+    return inspect(svcOf(tasks || ctx, 'agents'), svcOf(tasks || ctx, 'jobs'), installing)
+  }
+  const queue = coordinator({
+    runId: RUN_ID,
+    inspectNow,
+    launch: (op, failed) => armRestart(ctx, op, failed),
+  })
+  ctx.effect(() => {
+    const timer = setInterval(() => queue.tick(), 1000)
+    timer.unref?.()
+    return () => {
+      registered = false
+      clearInterval(timer)
+      queue.dispose()
+    }
+  })
+  // Older browser hosts may offer the login entry through a global startup event.
+  try {
+    ctx.on(
+      'webserver/entry-url',
+      (baseUrl, entries) => {
+        const url = selectEntryUrl(entries)
+        let matches = false
+        try {
+          matches = !!url && new URL(url).origin === new URL(baseUrl).origin
+        } catch {}
+        if (matches && url !== entryUrl) {
+          entryUrl = url
+          trace('entry url captured', 'via broadcast')
+          writeState(ctx)
+        }
+      },
+      { global: true },
+    )
+    trace('broadcast listener registered', 'global:true')
+  } catch (e) {
+    trace('broadcast listener failed', String((e && e.message) || e))
+  }
+  // Both authenticated HTTP and desktop IPC are admitted by DSH's owner-only registry.
+  async function handle(req) {
+    const url = new URL(req.url)
+    const path = url.pathname
+    const method = req.method
+    if (requestTrustCheck({ host: req.headers.get('host'), origin: req.headers.get('origin') })) {
+      return json(403, { ok: false, reason: 'forbidden' })
+    }
+    try {
+      if (method === 'GET' && path === `${PREFIX}/state`) {
+        if (url.searchParams.get('client') === 'browser') {
+          lastBrowserSeen = Date.now() /* 浏览器在场心跳（自报） */
+        }
+        const operation = queue.status()
+        const brief = url.searchParams.has('brief') && !active(operation)
+        return json(200, { ok: true, runId: RUN_ID, work: brief ? undefined : inspectNow(), operation })
+      }
+      if (method === 'POST' && path === `${PREFIX}/restart`) {
+        const body = await readJsonBody(req)
+        if (!body || typeof body !== 'object') return json(400, { ok: false, reason: 'invalid' })
+        const from = body.client === 'desktop' ? 'desktop' : 'browser'
+        const mode = body?.mode
+        if (!['wait', 'now', 'idle'].includes(mode) || body.runId !== RUN_ID) {
+          return json(409, { ok: false, reason: 'stale' })
+        }
+        const sessionId =
+          typeof body.sessionId === 'string' && body.sessionId.length <= 180 ? body.sessionId : ''
+        const operation = queue.start({ mode, from, sessionId })
+        const ok = active(operation)
+        return json(ok ? 200 : 409, { ok, runId: RUN_ID, operation, reason: operation.reason })
+      }
+      if (method === 'POST' && path === PREFIX + '/cancel') {
+        const body = await readJsonBody(req)
+        if (!body || typeof body !== 'object') return json(400, { ok: false, reason: 'invalid' })
+        const ok = queue.cancel(body?.id)
+        return json(ok ? 200 : 409, { ok, operation: queue.status(), reason: ok ? null : 'tooLate' })
+      }
+      return json(404, { ok: false, reason: 'not found' })
+    } catch {
+      return json(500, { ok: false, reason: 'internal' })
+    }
+  }
+  for (const [suffix, method] of [
+    ['state', 'GET'],
+    ['restart', 'POST'],
+    ['cancel', 'POST'],
+  ]) {
+    routes.register({
+      path: PREFIX + '/' + suffix,
+      methods: [method],
+      requestBody: 'buffered',
+      fetch: handle,
+    })
+  }
+  registered = true
+  writeState(ctx)
+  trace('register ok', 'connection.fetch ' + PREFIX)
 }

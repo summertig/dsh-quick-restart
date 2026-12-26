@@ -55,7 +55,7 @@ Restart DeepSeek Harness from the session header. A separate helper waits for DS
 
 ## 本机访问与权限
 
-插件通过 DSH 的 HTTP 接口查询任务状态、发起重启和撤销操作。插件自行检查请求中的目标地址和来源（Host 和 Origin），目前未接入 DSH 统一的路由准入机制。这些检查不能替代用户身份验证。请在可信的本机环境使用。
+查询任务、重启和撤销均接入 DSH 官方 Connection 路由，仅允许宿主认可的所有者会话访问。插件还会检查请求中的目标地址和来源（Host 和 Origin）。浏览器登录失效时，请重新登录并刷新页面。升级后请完整重启 DSH，刷新此前打开的浏览器标签页。旧版独立接口已移除，缺少官方准入服务时不会降级开放访问。
 
 ## 维护与诊断
 
