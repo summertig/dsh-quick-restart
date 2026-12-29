@@ -67,21 +67,26 @@ test('损坏文件返回空，清空后 profile 键移除', (t) => {
   assert.equal(clearProfile(file, 'missing'), true)
 })
 
-test('只读目录/损坏输入不阻塞主流程，返回 false 且不抛', (t) => {
+test('写入失败不阻塞主流程，返回 false 且不抛；损坏输入同样安全', (t) => {
   const base = mkdtempSync(join(tmpdir(), 'dqr-ro-'))
   t.after(() => {
-    chmodSync(base, 0o700)
     rmSync(base, { recursive: true, force: true })
   })
   const file = join(base, 'h.json')
   upsert(file, 'desktop', entry())
-  chmodSync(base, 0o500)
-  assert.equal(upsert(file, 'desktop', entry({ id: 'x' })), false)
-  assert.equal(clearProfile(file, 'desktop'), false)
-  chmodSync(base, 0o700)
+  /* 跨平台写入失败注入：占位同名目录使原子写 rename 必败
+   * （POSIX 报 EISDIR，Windows 报 EPERM；chmod 目录只读在 Windows 无效）。 */
+  const blocker = join(base, 'blocked.json')
+  mkdirSync(blocker)
+  assert.equal(upsert(blocker, 'desktop', entry({ id: 'x' })), false)
+  /* 目录占位读不出数据时 clearProfile 走幂等「无需清理」分支，安全返回。 */
+  assert.doesNotThrow(() => clearProfile(blocker, 'desktop'))
+  assert.equal(upsert(blocker, 'desktop', null), false)
+  assert.equal(upsert(blocker, 'desktop', { id: '' }), false)
+  /* 故障解除后原数据完好。 */
   assert.equal(readProfile(file, 'desktop').length, 1)
-  assert.equal(upsert(file, 'desktop', null), false)
-  assert.equal(upsert(file, 'desktop', { id: '' }), false)
+  assert.equal(upsert(file, 'desktop', entry({ id: 'x' })), true)
+  assert.equal(readProfile(file, 'desktop').length, 2)
 })
 
 test('summarize 仅统计成功且 total 可测的记录，带样本数', () => {
