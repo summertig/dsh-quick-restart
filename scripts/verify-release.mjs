@@ -55,18 +55,27 @@ try {
   assert.deepEqual(pkg.files, manifest.files)
   assert.deepEqual(pkg.exports, manifest.exports)
   const targets = (x) => (typeof x === 'string' ? [x] : Object.values(x ?? {}).flatMap(targets))
-  /* 1.2.2 防回归：screenshots.json 引用的每个文件必须在包内且与源码一致
-   * （1.2.1 曾因 files 漏列新图而带着 404 引用上线）。 */
+  /* 1.2.2 防回归（1.0.8/1.0.9/1.2.1 三次漏文件的通用化）：所有「清单类文件
+   * 引用的包内资产」必须在 files 白名单且与源码字节一致——包括
+   * screenshots.json 与 README 里的相对资源引用。漏配当场失败，不再依赖人眼。 */
   const screenshots = json(join(root, 'screenshots.json'))
   assert(Array.isArray(screenshots) && screenshots.length > 0, 'screenshots.json')
-  for (const shot of screenshots) {
-    assert(typeof shot === 'string' && !shot.includes('..'), 'screenshot entry: ' + shot)
-    assert(pkg.files?.includes(shot), 'screenshot not in files allowlist: ' + shot)
+  const readme = readFileSync(join(root, 'README.md'), 'utf8')
+  const referenced = new Set([
+    ...screenshots.filter((s) => typeof s === 'string' && !s.includes('..')),
+    ...[...readme.matchAll(/\]\((assets\/[^)\s]+)\)/g)].map((m) => m[1]),
+  ])
+  for (const asset of referenced) {
+    assert(pkg.files?.includes(asset), 'asset referenced but not in files allowlist: ' + asset)
     assert(
-      readFileSync(join(root, shot)).equals(readFileSync(shot)),
-      'screenshot different from checkout: ' + shot,
+      readFileSync(join(root, asset)).equals(readFileSync(asset)),
+      'asset different from checkout: ' + asset,
     )
   }
+  assert(
+    screenshots.every((s) => referenced.has(s)),
+    'screenshots.json entry missing from referenced set',
+  )
   for (const path of [
     ...(pkg.files || []),
     ...targets(pkg.exports),
