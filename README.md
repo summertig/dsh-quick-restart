@@ -26,6 +26,10 @@
 
 ![有任务时可以先看清单，再决定是否重启](assets/market/choices.png)
 
+![升级或装卸插件后，需要重启才生效的变更单独提示](assets/market/changes.png)
+
+![重启记录按阶段展示每次耗时与升级核对结果](assets/market/history.png)
+
 以上为插件界面示例，使用模拟任务。支持 macOS 和 Windows 桌面端，界面提供中文和英文。
 
 ## 不用预约，也能查看任务与变更
