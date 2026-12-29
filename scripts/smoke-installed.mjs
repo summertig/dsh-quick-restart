@@ -167,7 +167,7 @@ const code = `
 import { supervise } from '@summertig/dsh-quick-restart/restart.js'
 import { writeFileSync } from 'node:fs'
 let alive=true
-const result=await supervise({from:'desktop', actions:{
+const result=await supervise({from:'desktop', historyFile: process.env.DQR_HISTORY_FILE, profile: 'unknown', actions:{
   dshAlive:()=>alive,
   quitApp(){alive=false;return {status:0}},
   relaunchApp(file){writeFileSync(file,JSON.stringify({runId:'fresh',port:23456}));return {ok:true}},
@@ -178,7 +178,12 @@ writeFileSync('helper.mjs', code)
 function simulate(opts) {
   return JSON.parse(
     exec(process.execPath, ['helper.mjs'], {
-      env: { ...process.env, ...opts.env, USERPROFILE: homedir() },
+      env: {
+        ...process.env,
+        ...opts.env,
+        USERPROFILE: homedir(),
+        DQR_HISTORY_FILE: join(homedir(), '.dsh', 'dsh-quick-restart-history.json'),
+      },
       encoding: 'utf8',
       timeout: 8000,
     }),
