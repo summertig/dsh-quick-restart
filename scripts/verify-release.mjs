@@ -55,6 +55,18 @@ try {
   assert.deepEqual(pkg.files, manifest.files)
   assert.deepEqual(pkg.exports, manifest.exports)
   const targets = (x) => (typeof x === 'string' ? [x] : Object.values(x ?? {}).flatMap(targets))
+  /* 1.2.2 防回归：screenshots.json 引用的每个文件必须在包内且与源码一致
+   * （1.2.1 曾因 files 漏列新图而带着 404 引用上线）。 */
+  const screenshots = json(join(root, 'screenshots.json'))
+  assert(Array.isArray(screenshots) && screenshots.length > 0, 'screenshots.json')
+  for (const shot of screenshots) {
+    assert(typeof shot === 'string' && !shot.includes('..'), 'screenshot entry: ' + shot)
+    assert(pkg.files?.includes(shot), 'screenshot not in files allowlist: ' + shot)
+    assert(
+      readFileSync(join(root, shot)).equals(readFileSync(shot)),
+      'screenshot different from checkout: ' + shot,
+    )
+  }
   for (const path of [
     ...(pkg.files || []),
     ...targets(pkg.exports),
