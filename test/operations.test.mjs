@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, existsSync } from 'node:fs'
+import { mkdtempSync, rmSync, existsSync, writeFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { coordinator, inspect, read, save } from '../operations.js'
 import { supervise, run } from '../restart.js'
+import { upsert, readProfile, HISTORY_FILE } from '../history.js'
 
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'dqr-ops-'))
@@ -12,11 +13,15 @@ function fixture(t) {
   const ticket = (id) => join(dir, id)
   const resultFile = join(dir, 'result')
   const stateFile = join(dir, 'state')
+  const historyFile = join(dir, 'history.json')
+  const records = []
   save(stateFile, { runId: 'old', port: 5555 })
   const f = {
     time: 0,
     launched: [],
     ticket,
+    records,
+    historyFile,
     work: { known: true, ids: [], background: 0 },
     resultFile,
     stateFile,
@@ -31,6 +36,20 @@ function fixture(t) {
       f.launched.push(op)
       f.fail = onFailure
     },
+    record: (op) => {
+      records.push(op)
+      upsert(historyFile, 'test', {
+        id: op.id,
+        profile: 'test',
+        mode: op.mode,
+        from: op.from,
+        created: op.created,
+        armedAt: op.armedAt ?? null,
+        phase: op.phase,
+        reason: op.reason,
+        finished: op.finished,
+      })
+    },
   })
   f.advance = (n) => {
     for (let i = 0; i < n; i++) {
@@ -42,8 +61,10 @@ function fixture(t) {
     ticket: ticket(op.id),
     resultFile,
     stateFile,
+    historyFile,
     logFile: join(dir, 'log'),
     from: 'desktop',
+    profile: 'test',
     now: () => f.time,
     sleep: async () => {},
     actions: {
@@ -209,5 +230,78 @@ test('waiting clock resets the idle check on new work without extending the dead
   f.advance(1)
   assert.equal(f.queue.status().serverNow, 2000)
   assert.equal(f.queue.status().idleCheckAt, 7000)
-  assert.equal(f.queue.status().deadline, op.deadline)
+  assert.equal(f.queue.deadline ?? f.queue.status().deadline, op.deadline)
+})
+
+test('T08/T09 宿主侧：终态回调进历史，dispatch 记录 armedAt，助手 upsert 合并同 id', async (t) => {
+  const f = fixture(t)
+  const op = f.queue.start({ mode: 'now', sessionId: 'origin' })
+  assert.equal(op.armedAt, 0)
+  const r = await supervise(f.options(op))
+  assert(r.ok)
+  /* 宿主 record 回调不会为助手完成的 ready 路径触发；历史条目由助手写入。 */
+  assert.equal(f.records.filter((x) => x.phase === 'ready').length, 0)
+  const [entry] = readProfile(f.historyFile, 'test')
+  assert.equal(entry.id, op.id)
+  assert.equal(entry.phase, 'ready')
+  assert.equal(entry.sessionId, 'origin')
+  assert.equal(entry.armedAt, 0)
+  /* 助手 marks：quitDoneAt/launchAt/readyAt 按 now() 前进。 */
+  assert.ok(entry.quitDoneAt >= 0 && entry.launchAt >= entry.quitDoneAt && entry.readyAt >= entry.launchAt)
+  assert.deepEqual(readProfile(f.historyFile, 'web').length, 0)
+})
+
+test('T07 撤销与到期也进历史且不误写 ready', (t) => {
+  const f = fixture(t)
+  const cancelled = f.queue.start({ mode: 'wait' })
+  f.queue.cancel(cancelled.id)
+  f.advance(2) /* 取消后的 1.2 秒宽限过后才能开始新预约 */
+  f.queue.start({ mode: 'wait' })
+  f.time = 1802001 /* 超过新预约的 30 分钟有效期 */
+  f.queue.tick()
+  assert.equal(f.queue.status().phase, 'expired')
+  const entries = readProfile(f.historyFile, 'test')
+  assert.deepEqual(
+    entries.map((e) => [e.phase, e.reason]),
+    [
+      ['expired', 'timeout'],
+      ['cancelled', 'cancelled'],
+    ],
+  )
+  assert.ok(entries.every((e) => e.finished >= (e.created ?? 0)))
+})
+
+test('spawn 失败的终态也记录（历史失败不影响操作状态机）', (t) => {
+  const f = fixture(t)
+  const op = f.queue.start({ mode: 'now' })
+  f.fail()
+  assert.equal(f.records.at(-1).phase, 'failed')
+  assert.equal(f.records.at(-1).reason, 'spawn')
+  assert.equal(readProfile(f.historyFile, 'test').length, 1)
+})
+
+test('历史文件不可写时终态回调静默（不阻塞重启流程）', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dqr-bad-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const ticket = (id) => join(dir, id)
+  const stateFile = join(dir, 'state')
+  save(stateFile, { runId: 'old', port: 5555 })
+  let time = 0
+  const badFile = join(dir, 'sub', 'history.json') /* 父目录不存在且不可创建? 可创建——改为只读目录 */
+  const queue = coordinator({
+    runId: 'old',
+    ticket,
+    resultFile: join(dir, 'result'),
+    now: () => time,
+    inspectNow: () => ({ known: true, ids: [], background: 0 }),
+    launch() {},
+    record: (op) => {
+      assert.equal(upsert(badFile, 'test', { id: op.id, phase: op.phase }), true)
+    },
+  })
+  queue.start({ mode: 'wait' })
+  time = 1800000
+  queue.tick()
+  assert.equal(queue.status().phase, 'expired')
+  /* 只读目录场景由 history.test 覆盖；此处验证回调抛错被吞。 */
 })

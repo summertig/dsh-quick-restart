@@ -78,12 +78,19 @@ export function coordinator({
   waitMs = 1800000,
   resultFile = receipt,
   ticket = permit,
+  /* 终态回调（可选）：宿主侧据此写重启历史。仅传白名单字段。 */
+  record,
 }) {
   let op = null,
     idleSince = null,
     previousSample = 0
   const terminal = (phase, reason) => {
     op = { ...op, phase, reason, finished: now() }
+    try {
+      record?.({ ...op })
+    } catch {
+      /* 历史失败不影响操作状态机 */
+    }
     return op
   }
   function cancel(id, reason = 'cancelled') {
@@ -94,7 +101,7 @@ export function coordinator({
   }
   function dispatch() {
     const id = op.id
-    op = { ...op, phase: 'quitting', deadline: now() + 90000 }
+    op = { ...op, phase: 'quitting', deadline: now() + 90000, armedAt: now() }
     try {
       save(ticket(id), op)
       launch(op, () => {

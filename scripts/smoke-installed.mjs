@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import child from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
-import { readFileSync, realpathSync, unlinkSync, existsSync, writeFileSync } from 'node:fs'
+import { readFileSync, realpathSync, renameSync, unlinkSync, existsSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,6 +19,8 @@ assert.equal(realpathSync(fileURLToPath(import.meta.resolve(pkg + '/restart.js')
 assert(read('client.js').includes("id: '" + pkg + "'"))
 assert(read('cordis.patch.yml').includes("name: '" + pkg + "'"))
 assert(!read('index.js').includes('restart.sh'))
+assert(read('package.json').includes('"./changes"'))
+assert(read('package.json').includes('"./history"'))
 const calls = []
 const exec = child.execFileSync
 child.spawn = (...args) => {
@@ -41,6 +43,7 @@ assert(!chosen.env.ELECTRON_RUN_AS_NODE)
 const routes = new Map()
 let busy = true
 const cleanups = []
+const eventListeners = {}
 const ctx = {
   connection: {
     fetch: {
@@ -67,7 +70,12 @@ const ctx = {
   inject(_, f) {
     f(ctx)
   },
-  on() {},
+  on(name, listener) {
+    ;(eventListeners[name] ??= []).push(listener)
+    return () => {
+      eventListeners[name] = (eventListeners[name] || []).filter((l) => l !== listener)
+    }
+  },
   emit() {},
 }
 assert.throws(() => apply({ ...ctx, connection: {} }), /Connection Fetch API required/)
@@ -75,7 +83,11 @@ apply(ctx)
 const prefix = '/api/dsh-quick-restart/'
 assert.deepEqual(
   [...routes.values()].map((r) => [r.path, r.methods, r.requestBody]),
-  ['state', 'restart', 'cancel'].map((s) => [prefix + s, [s === 'state' ? 'GET' : 'POST'], 'buffered']),
+  ['state', 'restart', 'cancel', 'history', 'history-clear', 'selfcheck'].map((s) => [
+    prefix + s,
+    [s === 'state' || s === 'history' || s === 'selfcheck' ? 'GET' : 'POST'],
+    'buffered',
+  ]),
 )
 async function request(path, data, origin = 'dsh-app://app') {
   const route = routes.get(prefix + path)
@@ -103,6 +115,28 @@ const advance = (ms) => {
 const state = await request('state')
 assert.deepEqual(state.work.ids, ['a'])
 assert(!('entryUrl' in state || 'appPath' in state))
+/* 1.2.0：待生效变更经公开事件进入 state 白名单字段。 */
+assert.deepEqual(state.changes, { count: 0, items: [] })
+const emitOperation = (event) => {
+  for (const listener of eventListeners['plugin-manager/operation'] || []) listener(event)
+}
+emitOperation({ phase: 'settled', application: 'restart-required', target: '@x/demo', version: '2.0.0', stage: 'install', changed: true })
+const withChange = await request('state')
+assert.equal(withChange.changes.count, 1)
+assert.deepEqual(
+  Object.keys(withChange.changes.items[0]).sort(),
+  ['at', 'from', 'kind', 'restartReason', 'stage', 'target', 'to', 'verdict'],
+)
+emitOperation({ phase: 'settled', application: 'applied', target: '@x/demo' })
+assert.equal((await request('state')).changes.count, 0)
+/* 历史与自检按需路由；输出白名单字段。 */
+assert.deepEqual(await request('history'), { ok: true, profile: 'unknown', entries: [], summary: { samples: 0, averageMs: null } })
+const check = await request('selfcheck')
+const checkText = JSON.stringify(check)
+assert.equal(check.checks.helper, 'ok')
+assert.match(checkText, /"admitted"/)
+assert.doesNotMatch(checkText, /appPath|execPath|entryUrl|token|homedir|\/Users\//)
+assert.deepEqual(await request('history-clear', {}), { ok: true, profile: 'unknown', reason: null })
 const post = (mode) =>
   request('restart', { client: 'desktop', sessionId: 'original', mode, runId: state.runId })
 assert.equal((await post('idle')).reason, 'changed')
@@ -157,6 +191,13 @@ assert.equal(JSON.parse(readFileSync(stateFile)).runId, 'fresh')
 const result = JSON.parse(readFileSync(join(homedir(), '.dsh', 'dsh-quick-restart-receipt.json')))
 assert.equal(result.phase, 'ready')
 assert.equal(result.sessionId, 'original')
+/* 1.2.0：助手路径同时写重启历史（隔离 HOME 下按 profile 落盘）。 */
+const historyFile = join(homedir(), '.dsh', 'dsh-quick-restart-history.json')
+const historyEntry = JSON.parse(readFileSync(historyFile))
+const readyEntry = historyEntry.unknown.find((e) => e.phase === 'ready')
+assert(readyEntry, 'ready history entry')
+assert.ok(readyEntry.quitDoneAt >= 0 && readyEntry.readyAt >= readyEntry.launchAt)
+assert.ok(historyEntry.unknown.every((e) => ['ready', 'cancelled', 'failed', 'expired'].includes(e.phase)))
 for (const f of cleanups.splice(0)) f()
 assert.equal(routes.size, 0)
 apply(ctx)
@@ -166,6 +207,18 @@ assert.equal(missing.reason, 'missing')
 assert.equal(calls.length, 4)
 for (const f of cleanups.splice(0)) f()
 assert.equal(routes.size, 0)
+/* T12：新增依赖文件缺失时导入明确失败（拒绝静默半加载）。 */
+const historyModule = join(root, 'history.js')
+const historyBackup = historyModule + '.bak'
+renameSync(historyModule, historyBackup)
+let importFailed = false
+try {
+  await import('file://' + historyModule)
+} catch {
+  importFailed = true
+}
+assert(importFailed, 'missing history.js must fail the import')
+renameSync(historyBackup, historyModule)
 console.log(
-  'Installed bundle passed: state, busy/idle, schedule, duplicate, cancel, child supervisor, ready receipt, missing script',
+  'Installed bundle passed: state, busy/idle, schedule, duplicate, cancel, child supervisor, ready receipt, history, changes events, selfcheck whitelist, missing script and module',
 )

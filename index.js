@@ -1,12 +1,22 @@
 /* Host API: GET state, POST restart (idle / wait / now), POST cancel (operation id).
+ * 1.2.0：GET history / selfcheck，POST history-clear；state 附带待生效变更。
  * Credentials and executable paths stay in the private helper handoff file. */
-import { coordinator, inspect, permit, save, active } from './operations.js'
+import { coordinator, inspect, permit, save, active, read, receipt } from './operations.js'
+import { createChangesTracker, verifyChanges, splitVerification } from './changes.js'
+import {
+  HISTORY_FILE,
+  upsert as upsertHistory,
+  readProfile as readHistory,
+  clearProfile as clearHistory,
+  summarize as summarizeHistory,
+} from './history.js'
 import { spawn, spawnSync } from 'node:child_process'
 import {
   accessSync,
   constants,
   appendFileSync,
   existsSync,
+  readFileSync,
   statSync,
   writeFileSync,
   mkdirSync,
@@ -22,6 +32,22 @@ const LOG_FILE = join(homedir(), '.dsh', 'dsh-quick-restart-host.log')
 
 /* 每次宿主进程启动必变（pid + 时刻），重启脚本据此判定新会话就绪 */
 const RUN_ID = `${process.pid}-${Date.now()}`
+
+/* ---------- 1.2.0：待生效变更 / profile / 历史支持 ---------- */
+let PLUGIN_VERSION = null
+try {
+  const pkg = JSON.parse(
+    readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'package.json'), 'utf8'),
+  )
+  PLUGIN_VERSION = typeof pkg.version === 'string' ? pkg.version : null
+} catch {
+  PLUGIN_VERSION = null
+}
+let profileName = 'unknown'
+let runtimeVersion = null
+let pmService = null /* pluginManager 服务，0.2.2+ 公开；缺失时变更核对降级 */
+const changes = createChangesTracker()
+let lastVerification = null /* 最近一次重启后核对结果（一次性） */
 
 /* ---------- 浏览器在场检测（1.0.7 起） ----------
  *
@@ -181,6 +207,11 @@ function writeState(ctx) {
     browserSeenAt: lastBrowserSeen > 0 ? new Date(lastBrowserSeen).toISOString() : null,
     entryUrl: entryUrl || null,
     tokenLogin: entryUrl ? 'ok' : 'unavailable',
+    /* 待生效变更（A 项）：重启后新宿主据此逐项核对；仅版本白名单字段。 */
+    changes: changes ? changes.list() : [],
+    profile: profileName,
+    pluginVersion: PLUGIN_VERSION,
+    runtimeVersion,
   }
   try {
     mkdirSync(dirname(STATE_FILE), { recursive: true })
@@ -254,6 +285,7 @@ function armRestart(ctx, op, failed) {
           ? { DSH_QUICK_RESTART_APP_PID: String(parent), DSH_QUICK_RESTART_APP_EXE: process.execPath }
           : {}),
         DSH_QUICK_RESTART_TICKET: permit(op.id),
+        DSH_QUICK_RESTART_PROFILE: profileName,
         HOME: process.env.HOME || homedir(),
         ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot || 'C:\\Windows' } : {}),
         DSH_QUICK_RESTART_FROM: from,
@@ -277,6 +309,88 @@ export const name = 'dsh-quick-restart'
 /* Cordis 宿主语义：声明后宿主保证 webServer 就绪才调用 apply（media-desk / summer-req-board 同款）。 */
 export const inject = ['webServer', 'connection']
 
+/* 当前 profile 的安装锁；profile 未知时沿用 1.1.0 的 desktop 检测。 */
+export function installLockPath(profile = profileName) {
+  const name = typeof profile === 'string' && profile !== 'unknown' && profile.length <= 64 ? profile : 'desktop'
+  return join(homedir(), '.dsh', 'profiles', name, 'package.json.lock')
+}
+
+/* 可靠待生效计数：只数明确 restart 信号（unknown 不计入圆点/计数）。 */
+export function countRestart(tracker) {
+  return tracker.list().filter((r) => r.verdict === 'restart').length
+}
+
+/* 重启后核对（一次性）：逐项对比新宿主实际加载状态。核对失败标 unverified。 */
+async function verifyAfterRestart(ctx, oldRun) {
+  const records = changes.list()
+  let results
+  if (!pmService || typeof pmService.listBundles !== 'function') {
+    results = records.map((r) => ({ ...r, verdict: 'unverified', found: null }))
+  } else {
+    const listBundle = async (name) => {
+      const answer = await pmService.listBundles({ names: [name] })
+      const hit = (Array.isArray(answer) ? answer : []).find((b) => b && b.name === name)
+      return hit
+        ? { version: typeof hit.version === 'string' ? hit.version : null, enabled: hit.enabled === true }
+        : undefined
+    }
+    results = await verifyChanges(records, listBundle)
+  }
+  lastVerification = { at: Date.now(), oldRun: oldRun ?? null, results }
+  const { settled } = splitVerification(results)
+  for (const r of settled) changes.remove(r.target)
+  /* 核对结果并入本次重启的历史条目（5 分钟内回执匹配），供浮窗历史详情展示。 */
+  try {
+    const r = read(receipt)
+    if (r && Array.isArray(results) && results.length && Number.isFinite(r.finished) && Date.now() - r.finished < 300000) {
+      upsertHistory(HISTORY_FILE, profileName, {
+        id: r.id,
+        profile: profileName,
+        changesCheck: { at: Date.now(), results },
+      })
+    }
+  } catch {
+    /* 历史合并失败不影响核对结果。 */
+  }
+  writeState(ctx)
+  trace(
+    'changes verified',
+    `total=${results.length} confirmed=${results.filter((r) => r.verdict === 'verified').length} stale=${results.filter((r) => r.verdict === 'stale').length}`,
+  )
+}
+
+/* 自检（C 项）：助手文件、官方准入、任务状态、安装锁、最近回执。
+ * 输出仅白名单字段：版本、平台、阶段、耗时、错误类别——无路径、无凭据、无会话内容。 */
+export function selfCheck({ helperPresent, connectionAdmitted, taskKnown, installLocked, receiptSummary, platform }) {
+  const checks = {
+    helper: helperPresent ? 'ok' : 'missing',
+    connection: connectionAdmitted ? 'admitted' : 'unknown',
+    tasks: taskKnown === true ? 'known' : taskKnown === false ? 'unknown' : 'unknown',
+    installLock: installLocked ? 'locked' : 'free',
+  }
+  let advice = ''
+  if (checks.helper === 'missing')
+    advice = t9n('安装包缺少 restart.js，请重新安装本插件。', 'restart.js is missing. Reinstall the plugin.')
+  else if (checks.installLock === 'locked')
+    advice = t9n('插件安装中，请稍后重试。', 'An installation is in progress. Try again shortly.')
+  else if (!receiptSummary)
+    advice = t9n('尚无重启回执，执行一次重启后可见。', 'No restart receipt yet. Restart once to see one.')
+  else if (receiptSummary.phase === 'failed')
+    advice = t9n('上次重启未完成，可查看历史各阶段耗时定位。', 'The last restart did not finish. Check the history stages.')
+  else if (receiptSummary.phase === 'cancelled')
+    advice = t9n('上次重启已撤销，无异常。', 'The last restart was cancelled. Nothing is wrong.')
+  return {
+    checks,
+    receipt: receiptSummary || null,
+    advice,
+    versions: { plugin: PLUGIN_VERSION, dsh: runtimeVersion, platform },
+  }
+}
+function t9n(cn, en) {
+  /* 宿主无 locale 感知，双语并列（与 1.1.0 403 文案同款策略）。 */
+  return `${cn} / ${en}`
+}
+
 export function apply(ctx) {
   const routes = ctx.connection?.fetch
   if (typeof routes?.register !== 'function') throw new Error('DSH Connection Fetch API required')
@@ -291,14 +405,74 @@ export function apply(ctx) {
   } catch {
     /* Older hosts cannot schedule without a trustworthy snapshot. */
   }
+  /* ---------- 1.2.0：profile 与 pluginManager（可选服务，缺失即降级） ---------- */
+  try {
+    ctx.inject(['profileContext'], (c) => {
+      const pc = c.profileContext
+      if (pc && typeof pc === 'object') {
+        if (typeof pc.name === 'string' && pc.name.length <= 64) profileName = pc.name
+        runtimeVersion = typeof pc.runtimeVersion === 'string' ? pc.runtimeVersion : null
+      }
+    })
+  } catch {
+    /* 无 profileContext 的宿主按 unknown profile 隔离历史。 */
+  }
+  try {
+    ctx.inject(['pluginManager'], (c) => {
+      pmService = c.pluginManager
+      c.effect?.(() => () => {
+        if (pmService === c.pluginManager) pmService = null
+      })
+    })
+  } catch {
+    /* pluginManager 缺失：变更事件仍可用，核对降级为 unverified。 */
+  }
+  /* 公开事件 plugin-manager/operation（0.2.2-rc.3+，emit 无 thisArg 不受过滤）。
+   * 白名单字段经 classifyOperation 过滤，不落配置内容。 */
+  try {
+    ctx.on('plugin-manager/operation', (op) => {
+      const touched = changes.observe(op)
+      if (touched) {
+        trace('change observed', `target=${touched} verdict=${changes.get(touched)?.verdict ?? 'resolved'}`)
+        writeState(ctx)
+      }
+    })
+  } catch (e) {
+    trace('operation listener failed', String((e && e.message) || e))
+  }
+  /* 重启后核对（A 项）：activate 时读旧宿主留下的待生效记录，逐项按新宿主
+   * 实际加载状态核对；仅执行一次，未核对项如实标 unverified，不反复重启。 */
+  const previousState = read(STATE_FILE)
+  if (Array.isArray(previousState?.changes) && previousState.changes.length) {
+    changes.restore(previousState.changes)
+    const oldRun = previousState.runId
+    verifyAfterRestart(ctx, oldRun)
+  }
   const inspectNow = () => {
-    const installing = existsSync(join(homedir(), '.dsh', 'profiles', 'desktop', 'package.json.lock'))
+    const lock = installLockPath()
+    const installing = existsSync(lock)
     return inspect(svcOf(tasks || ctx, 'agents'), svcOf(tasks || ctx, 'jobs'), installing)
   }
   const queue = coordinator({
     runId: RUN_ID,
     inspectNow,
     launch: (op, failed) => armRestart(ctx, op, failed),
+    record: (op) => {
+      /* 宿主侧终态（撤销/到期/失败）：助手路径由 supervise 自行落历史。 */
+      upsertHistory(HISTORY_FILE, profileName, {
+        id: op.id,
+        profile: profileName,
+        mode: op.mode,
+        from: op.from,
+        sessionId: op.sessionId || null,
+        created: op.created,
+        armedAt: op.armedAt ?? null,
+        phase: op.phase,
+        stage: null,
+        reason: op.reason,
+        finished: op.finished,
+      })
+    },
   })
   ctx.effect(() => {
     const timer = setInterval(() => queue.tick(), 1000)
@@ -346,7 +520,49 @@ export function apply(ctx) {
         }
         const operation = queue.status()
         const brief = url.searchParams.has('brief') && !active(operation)
-        return json(200, { ok: true, runId: RUN_ID, work: brief ? undefined : inspectNow(), operation })
+        return json(200, {
+          ok: true,
+          runId: RUN_ID,
+          work: brief ? undefined : inspectNow(),
+          operation,
+          /* 待生效变更（A 项）：仅白名单字段；brief 模式下只给计数。 */
+          changes: brief
+            ? { count: countRestart(changes) }
+            : { count: countRestart(changes), items: changes.list() },
+          verification: lastVerification,
+        })
+      }
+      /* 历史与自检按需读取（不进 3 秒轮询）。 */
+      if (method === 'GET' && path === `${PREFIX}/history`) {
+        const entries = readHistory(HISTORY_FILE, profileName)
+        return json(200, { ok: true, profile: profileName, entries, summary: summarizeHistory(entries) })
+      }
+      if (method === 'POST' && path === `${PREFIX}/history-clear`) {
+        const body = await readJsonBody(req).catch(() => null)
+        const ok = clearHistory(HISTORY_FILE, profileName)
+        return json(ok ? 200 : 500, { ok, profile: profileName, reason: ok ? null : 'history' })
+      }
+      if (method === 'GET' && path === `${PREFIX}/selfcheck`) {
+        const r = read(receipt)
+        const receiptSummary =
+          r && Number.isFinite(r.finished)
+            ? {
+                phase: typeof r.phase === 'string' ? r.phase : null,
+                stage: typeof r.reason === 'string' ? r.reason : null,
+                finished: r.finished,
+                elapsedMs: Number.isFinite(r.created) && r.finished >= r.created ? r.finished - r.created : null,
+              }
+            : null
+        const work = inspectNow()
+        const report = selfCheck({
+          helperPresent: existsSync(script),
+          connectionAdmitted: true /* 能进入本路由即通过官方 owner 准入 */,
+          taskKnown: work.known === true,
+          installLocked: existsSync(installLockPath()),
+          receiptSummary,
+          platform: process.platform,
+        })
+        return json(200, { ok: true, ...report })
       }
       if (method === 'POST' && path === `${PREFIX}/restart`) {
         const body = await readJsonBody(req)
@@ -377,6 +593,9 @@ export function apply(ctx) {
     ['state', 'GET'],
     ['restart', 'POST'],
     ['cancel', 'POST'],
+    ['history', 'GET'],
+    ['history-clear', 'POST'],
+    ['selfcheck', 'GET'],
   ]) {
     routes.register({
       path: PREFIX + '/' + suffix,

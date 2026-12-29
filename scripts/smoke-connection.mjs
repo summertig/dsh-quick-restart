@@ -67,6 +67,9 @@ try {
     ['state', null],
     ['restart', { mode: 'wait' }],
     ['cancel', { id: 'fixture' }],
+    ['history', null],
+    ['history-clear', {}],
+    ['selfcheck', null],
   ]) {
     assert.equal((await browser(name, body, '')).status, 401)
     assert.equal((await api.fetch(req(name, body), { principal: { kind: 'guest' } })).status, 403)
@@ -76,6 +79,15 @@ try {
   assert.equal((await api.fetch(req('restart'), owner)).status, 404)
   const state = await (await api.fetch(req('state'), owner)).json()
   assert.deepEqual(state.work.ids, ['fixture'])
+  assert.deepEqual(state.changes, { count: 0, items: [] })
+  /* 新路由按需读取且同样受所有者准入保护；诊断输出白名单字段。 */
+  const history = await (await api.fetch(req('history'), owner)).json()
+  assert.equal(history.ok, true)
+  assert.ok(Array.isArray(history.entries))
+  const check = await (await api.fetch(req('selfcheck'), owner)).json()
+  const checkText = JSON.stringify(check)
+  assert.match(checkText, /"admitted"/)
+  assert.doesNotMatch(checkText, /appPath|execPath|entryUrl|token|homedir|\/Users\//)
   const cookie = 'session=fixture'
   const wait = await (await browser('restart', { mode: 'wait', runId: state.runId }, cookie)).json()
   assert.equal(wait.operation.phase, 'waiting')

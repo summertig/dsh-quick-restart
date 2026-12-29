@@ -16,6 +16,7 @@
  */
 
 import { consume, read, save, receipt } from './operations.js'
+import { HISTORY_FILE } from './history.js'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, appendFileSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -260,6 +261,8 @@ export async function run(opts = {}) {
   const op = ticket && read(ticket)
   const valid = () => !ticket || (op && existsSync(ticket) && op.runId === oldRun && now() < op.deadline)
   const stopped = () => ({ ok: false, stage: 'cancelled' })
+  /* 阶段时间戳：供重启历史分阶段耗时（quit/launch/ready 各段）。 */
+  const marks = opts.marks || {}
   log(`restart begin from=${from} run=${oldRun}`)
   if (!valid()) return stopped()
   if (actions.dshAlive()) {
@@ -283,11 +286,13 @@ export async function run(opts = {}) {
     }
     await pause(QUIT_POLL_MS)
   }
+  marks.quitDoneAt = now()
   log('desktop exited')
   await pause(300)
   // Atomic race with POST /cancel. A consumed permit can never be reused.
   if (!valid() || (ticket && (readField(stateFile, 'runId') !== oldRun || !consume(ticket)))) return stopped()
   log('requesting desktop launch')
+  marks.launchAt = now()
   const relaunch = await actions.relaunchApp(stateFile)
   if (!relaunch.ok) {
     actions.notify('重新启动 DSH 失败，请手动打开 DSH')
@@ -304,6 +309,7 @@ export async function run(opts = {}) {
     }
     await pause(READY_POLL_MS)
   }
+  marks.readyAt = now()
   log('new host ready ' + fresh.runId)
   if (from === 'desktop' && reconnectEnv !== '1') return { ok: true, reconnected: false }
   if (!fresh.entryUrl && fresh.tokenLogin === 'unavailable') {
@@ -333,9 +339,12 @@ export async function supervise(opts = {}) {
   if (!ticket) return run(opts)
   const op = read(ticket)
   if (!op) return { ok: false, stage: 'cancelled' }
+  /* marks 由 supervise 创建并传入 run()，各阶段时间戳直接填充此对象。 */
+  const marks = {}
+  const markedOpts = { ...opts, marks }
   let result
   try {
-    result = await run(opts)
+    result = await run(markedOpts)
   } catch {
     result = { ok: false, stage: 'helper' }
   }
@@ -343,14 +352,25 @@ export async function supervise(opts = {}) {
   consume(ticket)
   const fresh = read(opts.stateFile || STATE_FILE)
   const phase = result.ok ? 'ready' : result.stage === 'cancelled' ? 'cancelled' : 'failed'
-  save(opts.resultFile || receipt, {
+  const record = {
     ...op,
     phase,
     reason: result.stage,
     finished: Date.now(),
     newRun: fresh?.runId,
     browserOpened: !!result.reconnected,
-  })
+  }
+  save(opts.resultFile || receipt, record)
+  /* 重启历史（C 项）：阶段时间戳来自 run() 填充的 marks 与 op 自身 created/armedAt。
+   * marks 中 undefined 的键不覆盖回执已带的值（避免 null 化未跑到的阶段）。 */
+  try {
+    const { upsert } = await import('./history.js')
+    const patch = { ...record }
+    for (const [k, v] of Object.entries(marks)) if (v !== undefined) patch[k] = v
+    upsert(opts.historyFile || HISTORY_FILE, opts.profile || process.env.DSH_QUICK_RESTART_PROFILE || 'unknown', patch)
+  } catch {
+    /* 历史写失败不影响回执主流程 */
+  }
   return result
 }
 

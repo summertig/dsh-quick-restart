@@ -86,6 +86,24 @@ window.__ModuleLoader__.load({
 .qr-tasks small{flex:none;color:var(--dsw-alias-label-secondary,#636b78);font-size:12px}
 .qr-tasks>small{display:block;margin-top:8px}
 .qr-status span{flex:1 1 170px}
+.qr-changes{margin:6px 0 0;padding:6px 0 0;border-top:1px dashed var(--dsw-alias-border-l2,#e5e7eb);font-size:12.5px;line-height:1.7;overflow-wrap:anywhere}
+.qr-changes li{list-style:none}
+.qr-changes .qr-kind{color:var(--dsw-alias-label-secondary,#636b78);margin-right:6px}
+.qr-dot{position:absolute;right:-5px;top:-4px;width:8px;height:8px;border-radius:50%;background:#b45309;box-shadow:0 0 0 2px var(--dsw-alias-bg-layer-1,#fff)}
+.qr-link{display:inline-flex;align-items:center;gap:2px;border:0;padding:0;background:transparent;color:var(--dsw-alias-state-business-primary,#4675dc);font:inherit;font-size:12.5px;cursor:pointer;text-decoration:none}
+.qr-link:hover{text-decoration:underline}
+.qr-link:focus-visible,.qr-row-link:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4675dc));outline-offset:1px}
+.qr-row-link{border:0;padding:2px 4px;margin:-2px -4px;border-radius:6px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.qr-row-link:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(15,17,21,.08));text-decoration:underline}
+.qr-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;font-size:12.5px}
+.qr-hist{max-height:44vh;overflow:auto;overscroll-behavior:contain}
+.qr-hist ul{list-style:none;margin:8px 0 0;padding:0}
+.qr-hist li{padding:7px 0;border-top:1px solid var(--dsw-alias-border-l2,#e5e7eb);font-size:12.5px;line-height:1.6;overflow-wrap:anywhere}
+.qr-hist .qr-stage{color:var(--dsw-alias-label-secondary,#636b78);font-variant-numeric:tabular-nums}
+.qr-hist .qr-outcome{font-weight:600}
+.qr-back{display:inline-flex;align-items:center;gap:4px;margin:0 0 2px}
+.qr-avg{margin:6px 0 0;font-size:12.5px;color:var(--dsw-alias-label-secondary,#636b78);font-variant-numeric:tabular-nums}
+.qr-diag{width:100%;box-sizing:border-box;margin-top:8px;padding:6px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,#e5e7eb);background:var(--dsw-alias-interactive-bg-hover,rgba(15,17,21,.04));color:var(--dsw-alias-label-secondary,#636b78);font-size:11.5px;font-family:ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:11vh;overflow:auto}
 `
     const zh = (navigator.language || 'en').toLowerCase().startsWith('zh')
     const t = (cn, en) => (zh ? cn : en)
@@ -98,6 +116,45 @@ window.__ModuleLoader__.load({
       '暂时无法确认状态。可继续工作，稍后重查。',
       'Status unknown. Keep working and check again.',
     )
+    const idleTip = t('当前没有任务 · 点击重启 DSH', 'No active tasks · Click to restart DSH')
+    const unreadTasks = t('暂时无法读取任务 · 请稍后重查', 'Task list unavailable · Check again later')
+    const changeWord = (n) => t(n + ' 项变更需要重启', n + (n > 1 ? ' changes need' : ' change needs') + ' a restart')
+    const tasksWord = (n) => t(n + ' 项任务未结束', n + (n > 1 ? ' tasks still ' : ' task still ') + 'running')
+    const goSession = t('前往会话', 'Go to session')
+    const historyLabel = t('重启记录', 'Restart history')
+    const backLabel = t('‹ 返回', '‹ Back')
+    const notMeasured = t('未测得', 'Not measured')
+    const copyDiag = t('复制诊断', 'Copy diagnostics')
+    const clearHist = t('清空历史', 'Clear history')
+    const noHistory = t('还没有重启记录', 'No restarts recorded yet')
+    const kinds = {
+      install: t('安装', 'Install'),
+      update: t('升级', 'Update'),
+      remove: t('卸载', 'Remove'),
+      toggle: t('开关', 'Toggle'),
+    }
+    const outcomes = {
+      ready: t('已就绪', 'Ready'),
+      cancelled: t('已撤销', 'Cancelled'),
+      expired: t('预约到期', 'Schedule expired'),
+      'quit-wait': t('退出超时', 'Quit timed out'),
+      'launch-failed': t('拉起失败', 'Relaunch failed'),
+      'no-receipt': t('未收到回执', 'No receipt'),
+      failed: t('失败', 'Failed'),
+      unknown: t('结果未知', 'Unknown outcome'),
+    }
+    const stageNames = {
+      waitMs: t('预约等待', 'Waiting'),
+      quitMs: t('退出', 'Quit'),
+      launchMs: t('启动就绪', 'Launch to ready'),
+      totalMs: t('总耗时', 'Total'),
+    }
+    const fmtMs = (ms) =>
+      ms == null
+        ? notMeasured
+        : ms < 60000
+          ? Math.round(ms / 100) / 10 + t(' 秒', 's')
+          : Math.round(ms / 6000) / 10 + t(' 分钟', 'min')
     const errors = {
       unauthorized: t('DSH 登录已失效，请重新登录后刷新页面。', 'Sign in to DSH again and reload.'),
       forbidden: t(
@@ -125,6 +182,7 @@ window.__ModuleLoader__.load({
       const rows = [...ids].map((id) => ({
         label: name(id) || t('后台会话', 'Session'),
         status: queued.has(id) && !snap?.byId?.[id]?.running ? t('排队中', 'Queued') : running,
+        sessionId: snap?.byId?.[id] && name(id) ? id : null,
       }))
       const labels = rows.map((row) => row.label)
       for (let i = 0; i < s.work.background; i++) {
@@ -133,6 +191,7 @@ window.__ModuleLoader__.load({
         rows.push({
           label: t('后台作业 ', 'Job ') + (i + 1) + (owner ? ' · ' + owner : ''),
           status: job?.status === 'stopping' ? t('正在停止', 'Stopping') : running,
+          sessionId: null,
         })
       }
       return { count: rows.length, labels, rows }
@@ -149,6 +208,12 @@ window.__ModuleLoader__.load({
       hidden = false,
       fault = false,
       lastResult = ''
+    /* 1.2.0：浮窗视图（tasks/history）与展开态；展开期间走全量 state 轮询。 */
+    let view = 'tasks',
+      expanded = false,
+      historyData = null,
+      historyError = '',
+      diagText = ''
     const observers = new Set()
     const refresh = () => {
       if (!disposed) for (const f of observers) f((v) => v + 1)
@@ -249,7 +314,7 @@ window.__ModuleLoader__.load({
       try {
         const query = new URLSearchParams()
         if (!desktop) query.set('client', 'browser')
-        if (!dialog && state && !active(state.operation)) query.set('brief', '1')
+        if (!dialog && !expanded && state && !active(state.operation)) query.set('brief', '1')
         const next = await request('/state' + (query.size ? '?' + query : ''))
         if (id === revision && !disposed) accept(next)
       } catch (e) {
@@ -260,6 +325,84 @@ window.__ModuleLoader__.load({
         }
       } finally {
         polling = false
+      }
+    }
+    /* 历史按需读取（不进轮询）；在途共享同一 promise，旧响应不覆盖较新请求。 */
+    let historyInflight = null
+    let historySeq = 0
+    async function loadHistory(force = false) {
+      if (!force && historyData) return
+      const seq = ++historySeq
+      if (!historyInflight) {
+        historyInflight = request('/history').finally(() => {
+          historyInflight = null
+        })
+      }
+      try {
+        const next = await historyInflight
+        if (seq === historySeq) {
+          historyData = next
+          historyError = ''
+        }
+      } catch (e) {
+        if (seq === historySeq) {
+          historyError = errors[e.message] || unavailable
+          historyData = null
+        }
+      }
+      refresh()
+    }
+    async function clearHistoryRecords() {
+      if (busy || disposed) return
+      busy = true
+      revision++
+      refresh()
+      try {
+        await request('/history-clear', {})
+        historyData = null
+        await loadHistory(true)
+      } catch (e) {
+        historyError = errors[e.message] || unavailable
+      } finally {
+        busy = false
+        refresh()
+      }
+    }
+    /* 复制诊断（用户主动触发）：按字段白名单拼装，不含路径/凭据/会话内容。 */
+    async function copyDiagnostics() {
+      if (busy || disposed) return
+      busy = true
+      revision++
+      refresh()
+      let text = ''
+      try {
+        const check = await request('/selfcheck')
+        const parts = {
+          plugin: check.versions?.plugin,
+          dsh: check.versions?.dsh,
+          platform: check.versions?.platform,
+          helper: check.checks?.helper,
+          connection: check.checks?.connection,
+          tasks: check.checks?.tasks,
+          installLock: check.checks?.installLock,
+          lastRestart: check.receipt
+            ? { phase: check.receipt.phase, reason: check.receipt.stage, elapsedMs: check.receipt.elapsedMs }
+            : null,
+        }
+        text = JSON.stringify({ dshQuickRestart: parts }, null, 2)
+        try {
+          await navigator.clipboard.writeText(text)
+        } catch {
+          /* 剪贴板不可用时展示文本 */
+        }
+        diagText = text
+      } catch (e) {
+        historyError = ''
+        diagText = t('诊断暂不可用', 'Diagnostics unavailable')
+        void e
+      } finally {
+        busy = false
+        refresh()
       }
     }
     async function act(action) {
@@ -340,6 +483,17 @@ window.__ModuleLoader__.load({
           )
         : t('正在复查空闲', 'Rechecking idle')
     }
+    /* 预约/退出中的主提示语（HeaderButton 与任务浮窗共用）。 */
+    const progressOf = (scheduled, work, count, heading) =>
+      scheduled
+        ? t('已预约 · ', 'Scheduled · ') +
+          (count || !work?.known || work.installing
+            ? heading
+            : t('连续空闲 5 秒后重启', 'Restart after 5 idle seconds'))
+        : t(
+            '正在等待 DSH 退出。若已取消退出，点击此处撤销自动重开。',
+            'Waiting for quit. If you cancelled in DSH, click here to stop relaunch.',
+          )
     function HeaderButton() {
       const [, update] = useState(0)
       const [tip, setTip] = useState(null)
@@ -348,6 +502,10 @@ window.__ModuleLoader__.load({
       const hide = () => {
         hold()
         setTip(null)
+        if (expanded) {
+          expanded = false
+          view = 'tasks'
+        }
       }
       const leave = () => {
         hold()
@@ -359,20 +517,30 @@ window.__ModuleLoader__.load({
         const below = rect.bottom < window.innerHeight / 2
         const offset = (below ? rect.bottom : window.innerHeight - rect.top) + 8
         setTip({
-          id: op.id,
+          id: (state?.runId || 'boot') + ':' + (state?.operation?.id || '-'),
           style: {
-            right: Math.max(8, Math.min(window.innerWidth - 338, window.innerWidth - rect.right)),
+            right: Math.max(8, Math.min(window.innerWidth - 358, window.innerWidth - rect.right)),
             [below ? 'top' : 'bottom']: offset,
             maxHeight: window.innerHeight - offset - 8,
           },
         })
+        /* 打开即读（全量），并视当前视图按需拉历史。 */
+        expanded = true
+        poll()
+        if (view === 'history') loadHistory()
       }
       useEffect(() => {
         observers.add(update)
         window.addEventListener('resize', hide)
         const escape = (e) => {
-          if (e.key === 'Escape') hide()
-          if (e.key === 'Escape' && dialog) {
+          if (e.key !== 'Escape') return
+          if (view === 'history') {
+            view = 'tasks'
+            refresh()
+            return
+          }
+          hide()
+          if (dialog) {
             dialog = false
             refresh()
           }
@@ -388,7 +556,8 @@ window.__ModuleLoader__.load({
       const op = state?.operation
       const pending = active(op)
       const scheduled = op?.phase === 'waiting'
-      const visible = scheduled && tip?.id === op.id
+      const changesCount = Number.isFinite(state?.changes?.count) ? state.changes.count : 0
+      const visible = expanded && tip?.id === (state?.runId || 'boot') + ':' + (op?.id || '-')
       useEffect(() => {
         if (!visible || fault) return
         const interval = setInterval(() => update((v) => v + 1), 1000)
@@ -409,15 +578,9 @@ window.__ModuleLoader__.load({
         refresh()
       }
       const portal = (v) => (createPortal ? createPortal(v, document.body) : v)
-      const progress = scheduled
-        ? t('已预约 · ', 'Scheduled · ') +
-          (count || !work?.known || work.installing
-            ? heading
-            : t('连续空闲 5 秒后重启', 'Restart after 5 idle seconds'))
-        : t(
-            '正在等待 DSH 退出。若已取消退出，点击此处撤销自动重开。',
-            'Waiting for quit. If you cancelled in DSH, click here to stop relaunch.',
-          )
+      const progress = progressOf(scheduled, work, count, heading)
+      const reliableChanges =
+        !fault && changesCount > 0 ? (state.changes.items || []).filter((c) => c.verdict === 'restart') : []
       return h(
         React.Fragment,
         null,
@@ -427,11 +590,13 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'qr-head-btn',
             title: scheduled ? undefined : pending ? progress : title,
-            onMouseEnter: scheduled ? show : undefined,
-            onMouseLeave: scheduled ? leave : undefined,
-            onFocus: scheduled ? show : undefined,
+            onMouseEnter: show,
+            onMouseLeave: leave,
+            onFocus: show,
             onBlur: hide,
             'aria-describedby': visible ? 'qr-work' : undefined,
+            'aria-haspopup': 'dialog',
+            'aria-expanded': visible ? 'true' : 'false',
             'aria-label': scheduled
               ? t('撤销预约', 'Cancel schedule')
               : pending
@@ -446,7 +611,9 @@ window.__ModuleLoader__.load({
           h(Icon, { paths: iconRestart.paths, size: 17 }),
           pending
             ? h('span', { className: 'qr-badge' }, scheduled ? (!fault && work?.known && count) || '…' : '•')
-            : null,
+            : changesCount
+              ? h('span', { className: 'qr-dot', 'aria-label': changeWord(changesCount) })
+              : null,
         ),
         visible
           ? portal(
@@ -454,30 +621,15 @@ window.__ModuleLoader__.load({
                 'div',
                 {
                   id: 'qr-work',
-                  role: 'tooltip',
-                  className: 'qr-card qr-tasks',
+                  role: 'dialog',
+                  'aria-modal': 'false',
+                  'aria-label': scheduled ? t('预约状态', 'Schedule status') : historyLabel,
+                  className: 'qr-card qr-tasks' + (view === 'history' ? ' qr-hist' : ''),
                   style: tip.style,
                   onMouseEnter: hold,
                   onMouseLeave: leave,
                 },
-                h('strong', null, fault ? unavailable : progress),
-                !fault && Number.isFinite(op.deadline)
-                  ? h(
-                      'small',
-                      { style: { fontVariantNumeric: 'tabular-nums' } },
-                      countdown(op, work?.known && !work.installing && !count),
-                    )
-                  : null,
-                !fault && work?.known && rows.length
-                  ? h(
-                      'ul',
-                      null,
-                      rows.map(({ label, status }, i) =>
-                        h('li', { key: i }, h('span', null, label), h('small', null, status)),
-                      ),
-                    )
-                  : null,
-                h('small', null, t('点击重启按钮可撤销预约', 'Click the restart button to cancel')),
+                view === 'history' ? historyPanel() : taskPanel(),
               ),
             )
           : null,
@@ -504,6 +656,9 @@ window.__ModuleLoader__.load({
                       ? h('li', null, t('后台作业', 'Background jobs') + ' × ' + work.background)
                       : null,
                   ),
+                  reliableChanges.length
+                    ? h('p', { className: 'qr-card-body' }, changeWord(reliableChanges.length))
+                    : null,
                   h(
                     'p',
                     { className: 'qr-card-body' },
@@ -540,6 +695,255 @@ window.__ModuleLoader__.load({
             )
           : null,
       )
+    }
+
+    /* 任务行跳转：宿主支持 openSession 才提供；失败保留当前会话。 */
+    const jump = (sessionId) => {
+      if (!workspace || typeof workspace.openSession !== 'function') return
+      try {
+        workspace.openSession(sessionId)
+      } catch {
+        /* 保留当前会话，不提示错误 */
+      }
+    }
+    /* 任务/状态浮窗（B 项）：变更与任务分行；空闲与不可读分开表述。 */
+    function taskPanel() {
+      const op = state?.operation
+      const scheduled = op?.phase === 'waiting'
+      const work = state?.work
+      const listKnown = work?.known === true
+      const info = work ? summary(state) : { count: 0, rows: [] }
+      const runningCount = listKnown ? info.count : null
+      const heading = work?.installing
+        ? errors.install
+        : !listKnown
+          ? t('无法可靠读取任务状态', 'Task status unavailable')
+          : runningCount
+            ? t('还有 ' + runningCount + ' 项工作未结束', runningCount + ' active or queued')
+            : t('正在确认空闲状态', 'Checking for idle')
+      const progress = progressOf(scheduled, work, runningCount, heading)
+      const items = (state?.changes?.items || []).filter((c) => c.verdict === 'restart')
+      const unknownItems = (state?.changes?.items || []).filter((c) => c.verdict === 'unknown')
+      return h(
+        React.Fragment,
+        null,
+        scheduled
+          ? h('strong', null, fault ? unavailable : progress)
+          : fault
+            ? h('strong', null, unreadTasks)
+            : !listKnown
+              ? h('strong', null, unreadTasks)
+              : runningCount
+                ? h('strong', null, tasksWord(runningCount))
+                : h('strong', null, idleTip),
+        scheduled && !fault && Number.isFinite(op.deadline)
+          ? h(
+              'small',
+              { style: { fontVariantNumeric: 'tabular-nums' } },
+              countdown(op, listKnown && !work.installing && !runningCount),
+            )
+          : null,
+        !scheduled && items.length
+          ? h(
+              'div',
+              { className: 'qr-changes' },
+              h('strong', null, changeWord(items.length)),
+              h(
+                'ul',
+                null,
+                items.map((c, i) =>
+                  h(
+                    'li',
+                    { key: i },
+                    h('span', { className: 'qr-kind' }, kinds[c.kind] || kinds.toggle),
+                    h('span', null, c.target),
+                    ' ',
+                    h(
+                      'small',
+                      { style: { color: 'var(--dsw-alias-label-secondary,#636b78)' } },
+                      (c.from ? c.from + ' → ' : '') + (c.to || ''),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : null,
+        !scheduled && unknownItems.length
+          ? h(
+              'div',
+              { className: 'qr-changes' },
+              h(
+                'small',
+                null,
+                t(
+                  '另有 ' + unknownItems.length + ' 项变更暂时无法确认',
+                  unknownItems.length + ' change(s) could not be confirmed',
+                ),
+              ),
+            )
+          : null,
+        !fault && listKnown && info.rows.length
+          ? h(
+              'ul',
+              null,
+              info.rows.map(({ label, status, sessionId }, i) =>
+                h(
+                  'li',
+                  { key: i },
+                  sessionId
+                    ? h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'qr-row-link',
+                          onClick: () => jump(sessionId),
+                          'aria-label': label + ' · ' + goSession,
+                        },
+                        label,
+                      )
+                    : h('span', null, label),
+                  h('small', null, status),
+                ),
+              ),
+            )
+          : null,
+        h(
+          'div',
+          { className: 'qr-foot' },
+          scheduled
+            ? h('small', null, t('点击重启按钮可撤销预约', 'Click the restart button to cancel'))
+            : h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'qr-link',
+                  onClick: () => {
+                    view = 'history'
+                    loadHistory()
+                    refresh()
+                  },
+                },
+                historyLabel,
+                ' ›',
+              ),
+        ),
+      )
+    }
+
+    /* 重启历史浮窗（C 项）：分阶段耗时、平均样本、核对结果、复制诊断、清空。 */
+    function historyPanel() {
+      const entries = historyData?.entries || []
+      const average = historyData?.summary || {}
+      return h(
+        React.Fragment,
+        null,
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'qr-link qr-back',
+            onClick: () => {
+              view = 'tasks'
+              refresh()
+            },
+          },
+          '‹ ',
+          t('返回任务', 'Back to tasks'),
+        ),
+        historyError
+          ? h('strong', null, historyError)
+          : !historyData
+            ? h('strong', null, t('正在读取…', 'Loading…'))
+            : !entries.length
+              ? h('strong', null, noHistory)
+              : h(
+                  'ul',
+                  null,
+                  entries.map((e) => {
+                    const timings = entryTimings(e)
+                    const check = e.changesCheck?.results || []
+                    return h(
+                      'li',
+                      { key: e.id },
+                      h(
+                        'div',
+                        { className: 'qr-outcome' },
+                        outcomes[outcomeLabel(e)] || outcomes.unknown,
+                        ' · ',
+                        h('small', { className: 'qr-stage' }, new Date(e.finished || e.created || 0).toLocaleString()),
+                      ),
+                      h(
+                        'div',
+                        { className: 'qr-stage' },
+                        ['waitMs', 'quitMs', 'launchMs', 'totalMs']
+                          .map((k) => stageNames[k] + ' ' + fmtMs(timings[k]))
+                          .join(' · '),
+                      ),
+                      e.newRun ? h('div', { className: 'qr-stage' }, t('已收到新宿主回执', 'New host receipt')) : null,
+                      check.length
+                        ? h(
+                            'div',
+                            { className: 'qr-stage' },
+                            t('变更核对', 'Changes') + ': ',
+                            check.map((r, i) =>
+                              h(
+                                'span',
+                                { key: i },
+                                (i ? ' · ' : '') +
+                                  r.target +
+                                  ' ' +
+                                  (r.verdict === 'verified'
+                                    ? t('已生效', 'applied')
+                                    : r.verdict === 'stale'
+                                      ? t('仍旧', 'still old')
+                                      : t('未核对', 'unverified')),
+                              ),
+                            ),
+                          )
+                        : null,
+                    )
+                  }),
+                ),
+        average && Number.isFinite(average.samples) && average.samples > 0
+          ? h(
+              'p',
+              { className: 'qr-avg' },
+              t(
+                '平均耗时 ' + fmtMs(average.averageMs) + '（近 ' + average.samples + ' 次成功）',
+                'Average ' + fmtMs(average.averageMs) + ' (' + average.samples + ' restarts)',
+              ),
+            )
+          : null,
+        diagText ? h('div', { className: 'qr-diag' }, diagText) : null,
+        h(
+          'div',
+          { className: 'qr-card-actions' },
+          btn(copyDiag, copyDiagnostics, false),
+          btn(clearHist, clearHistoryRecords, false, !historyData || !entries.length),
+        ),
+      )
+    }
+    /* 历史条目的结果分类（与宿主 outcomeOf 同口径）。 */
+    function outcomeLabel(e) {
+      if (e.phase === 'ready') return 'ready'
+      if (e.phase === 'cancelled') return 'cancelled'
+      if (e.phase === 'expired') return e.reason === 'timeout' ? 'expired' : 'quit-wait'
+      if (e.phase === 'failed') {
+        if (e.reason === 'relaunch') return 'launch-failed'
+        if (e.reason === 'ready') return 'no-receipt'
+        return 'failed'
+      }
+      return 'unknown'
+    }
+    function entryTimings(e) {
+      const span = (a, b) =>
+        Number.isFinite(a) && Number.isFinite(b) && b >= a ? b - a : null
+      return {
+        waitMs: span(e.created, e.armedAt),
+        quitMs: span(e.armedAt, e.quitDoneAt),
+        launchMs: span(e.launchAt, e.readyAt),
+        totalMs: span(e.created, e.finished),
+      }
     }
 
     return {

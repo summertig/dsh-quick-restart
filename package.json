@@ -1,7 +1,7 @@
 {
   "name": "@summertig/dsh-quick-restart",
-  "version": "1.1.0",
-  "description": "DSH 快速重启。会话右上角一键完整重启，优雅退出、自动重开。可预约任务结束后自动重启，悬停查看任务清单，一键撤销预约。Restart DeepSeek Harness gracefully now or when idle.",
+  "version": "1.2.0",
+  "description": "DSH 快速重启。会话右上角一键完整重启，优雅退出、自动重开。可预约任务结束后自动重启，悬停查看任务清单与待生效插件变更，保留最近重启历史与诊断。Restart DeepSeek Harness gracefully, now or when idle, with task lists, pending-change hints and restart history.",
   "license": "MIT",
   "author": "summertig",
   "keywords": [
@@ -31,6 +31,8 @@
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
+    "./changes": "./changes.js",
+    "./history": "./history.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json",
     "./restart.js": "./restart.js"
@@ -41,6 +43,8 @@
     "client.js",
     "restart.js",
     "operations.js",
+    "changes.js",
+    "history.js",
     "cordis.patch.yml",
     "icon.svg",
     "README.md",
@@ -63,7 +67,7 @@
     }
   },
   "scripts": {
-    "test": "node --test test/restart.test.mjs test/operations.test.mjs test/client.test.mjs",
+    "test": "node --test test/restart.test.mjs test/operations.test.mjs test/changes.test.mjs test/history.test.mjs test/client.test.mjs",
     "check:release": "npm test && node scripts/verify-release.mjs && npm run check:connection",
     "prepublishOnly": "node -e \"console.error('Run npm run check:release and publish the verified .tgz only');process.exit(1)\"",
     "check:connection": "node scripts/check-connection.mjs"
