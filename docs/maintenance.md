@@ -37,6 +37,17 @@ node scripts/verify-release.mjs .release/dsh-quick-restart-1.2.0.tgz
 
 版本变化时同步替换文件名。检查完整输出，禁止用 tail 或 grep 丢弃失败状态或打包清单。test/restart.test.mjs 覆盖平台命令、回连及异常，test/operations.test.mjs 覆盖预约、撤销竞态与终态历史记录，test/changes.test.mjs 覆盖事件分类、合并与重启后核对三态，test/history.test.mjs 覆盖历史合并、容量、损坏与只读，test/client.test.mjs 模拟客户端网络、状态、按钮、悬停浮窗、历史视图与诊断复制。scripts/verify-release.mjs 生成带摘要的实际包，安装到空白 npm 工程，隔离主目录并校验声明路径。scripts/smoke-installed.mjs 调用安装包注册的真实 handler，截获 spawn 核对启动参数，另起 Node 子进程运行已安装的 supervise，注入退出和拉起替身，验证历史落盘、变更事件、自检白名单、移走 restart.js 与 history.js 的失败路径，最后删除临时安装。客户端测试也从安装包重新加载。不得在真实主目录直接运行冒烟脚本（2026-12-29 开发期曾因未隔离 HOME 覆盖真实 state 文件，已按真实宿主进程信息恢复——任何宿主侧验证必须以隔离 HOME 运行）。
 
+**改 client.js 的任何交互行为时必须跑 UI harness（2026-12-30 mini 实机事故后新增纪律）**：mock 测试只验证逻辑，看不见真实布局重排、事件派发与指针轨迹；空数据形态（新装机器）是 UI 缺陷重灾区，必须覆盖。执行：
+
+```sh
+node scripts/ui-harness/setup.mjs          # 拉取 React UMD（已 gitignore）
+cd 仓库根 && python3 -m http.server 4173 &  # 静态服务根必须是仓库根（shot.html 以 ../../ 引用 client.js）
+# 浏览器打开 http://127.0.0.1:4173/scripts/ui-harness/shot.html?scene=empty&selftest=1
+# 以及 scene=changes、scene=history；页面标题 SELFTEST-PASS 才算过。
+```
+
+自检覆盖：hover 打开、点击「重启记录」切换视图后浮窗在重排间隙存活（mouseleave 悬空 250ms）、移回后长期保留、返回任务、失焦关闭。改动悬停/浮窗/视图切换逻辑而未跑此自检的提交不得发布（1.2.3 曾因 mock 盲区带着 mini 实机一触即溃的缺陷进入候选）。
+
 ## 宿主验收清单
 
 在可中断的独立测试环境操作，记录系统、DSH 版本、安装来源和实际加载路径。未做的项目写“未测”，严禁影响日常会话。
