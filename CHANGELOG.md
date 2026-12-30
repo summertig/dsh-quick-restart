@@ -2,6 +2,13 @@
 
 本文件记录 dsh-quick-restart 的全部版本变更（遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 约定）。
 
+## [1.2.3]
+
+### 插件管理页显示名
+
+- 新增包内 `locale/en.json` 与 `locale/zh-CN.json`（`meta.title`/`meta.description`）并列入 `files` 与 `exports`。此前缺少本地化字典，DSH 插件列表回落显示完整包名 `@summertig/dsh-quick-restart`；本版本起中文环境显示「快速重启」、英文环境显示「Quick Restart」，与官方插件一致。
+- 无代码与行为变更。
+
 ## [1.2.2]
 
 ### 修复

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Quick Restart",
+    "description": "Restart DeepSeek Harness gracefully, now or when idle, with task lists, pending-change hints and restart history."
+  }
+}

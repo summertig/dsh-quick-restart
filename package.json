@@ -1,6 +1,6 @@
 {
   "name": "@summertig/dsh-quick-restart",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "DSH 快速重启。会话右上角一键完整重启，优雅退出、自动重开。可预约任务结束后自动重启，悬停查看任务清单与待生效插件变更，保留最近重启历史与诊断。Restart DeepSeek Harness gracefully, now or when idle, with task lists, pending-change hints and restart history.",
   "license": "MIT",
   "author": "summertig",
@@ -35,7 +35,9 @@
     "./history": "./history.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json",
-    "./restart.js": "./restart.js"
+    "./restart.js": "./restart.js",
+    "./locale/en.json": "./locale/en.json",
+    "./locale/zh-CN.json": "./locale/zh-CN.json"
   },
   "files": [
     "LICENSE",
@@ -46,6 +48,8 @@
     "changes.js",
     "history.js",
     "cordis.patch.yml",
+    "locale/en.json",
+    "locale/zh-CN.json",
     "icon.svg",
     "README.md",
     "CHANGELOG.md",
