@@ -498,6 +498,13 @@ window.__ModuleLoader__.load({
       const [, update] = useState(0)
       const [tip, setTip] = useState(null)
       const timer = React.useRef()
+      const panel = React.useRef()
+      /* 视图切换时锁定浮窗最小高度：点击瞬间内容重排、高度骤缩会让指针
+       * 瞬间落在浮窗外（mouseleave）而把刚打开的浮窗收走（mini 实测问题）。 */
+      const pinHeight = () => {
+        const node = panel.current
+        if (node && node.style) node.style.minHeight = node.offsetHeight + 'px'
+      }
       const hold = () => clearTimeout(timer.current)
       const hide = () => {
         hold()
@@ -509,10 +516,13 @@ window.__ModuleLoader__.load({
       }
       const leave = () => {
         hold()
-        timer.current = setTimeout(hide, 160)
+        /* 300ms 宽限：跨过按钮与浮窗间的间隙（8px）时慢速移动也来得及。 */
+        timer.current = setTimeout(hide, 300)
       }
       const show = (e) => {
         hold()
+        const node = panel.current
+        if (node && node.style) node.style.minHeight = ''
         const rect = e.currentTarget.getBoundingClientRect()
         const below = rect.bottom < window.innerHeight / 2
         const offset = (below ? rect.bottom : window.innerHeight - rect.top) + 8
@@ -579,6 +589,12 @@ window.__ModuleLoader__.load({
       }
       const portal = (v) => (createPortal ? createPortal(v, document.body) : v)
       const progress = progressOf(scheduled, work, count, heading)
+      switchView = (target) => {
+        hold()
+        pinHeight()
+        view = target
+        refresh()
+      }
       const reliableChanges =
         !fault && changesCount > 0 ? (state.changes.items || []).filter((c) => c.verdict === 'restart') : []
       return h(
@@ -621,6 +637,7 @@ window.__ModuleLoader__.load({
                 'div',
                 {
                   id: 'qr-work',
+                  ref: panel,
                   role: 'dialog',
                   'aria-modal': 'false',
                   'aria-label': scheduled ? t('预约状态', 'Schedule status') : historyLabel,
@@ -706,6 +723,9 @@ window.__ModuleLoader__.load({
         /* 保留当前会话，不提示错误 */
       }
     }
+    /* 视图切换（HeaderButton 每次渲染绑定）：清挂起的关闭定时器并锁定
+     * 浮窗最小高度，防止内容重排后指针悬空触发 mouseleave 收起浮窗。 */
+    let switchView = null
     /* 任务/状态浮窗（B 项）：变更与任务分行；空闲与不可读分开表述。 */
     function taskPanel() {
       const op = state?.operation
@@ -812,20 +832,19 @@ window.__ModuleLoader__.load({
           { className: 'qr-foot' },
           scheduled
             ? h('small', null, t('点击重启按钮可撤销预约', 'Click the restart button to cancel'))
-            : h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'qr-link',
-                  onClick: () => {
-                    view = 'history'
-                    loadHistory()
-                    refresh()
-                  },
+          : h(
+              'button',
+              {
+                type: 'button',
+                className: 'qr-link',
+                onClick: () => {
+                  switchView?.('history')
+                  loadHistory()
                 },
-                historyLabel,
-                ' ›',
-              ),
+              },
+              historyLabel,
+              ' ›',
+            ),
         ),
       )
     }
@@ -843,8 +862,7 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'qr-link qr-back',
             onClick: () => {
-              view = 'tasks'
-              refresh()
+              switchView?.('tasks')
             },
           },
           '‹ ',

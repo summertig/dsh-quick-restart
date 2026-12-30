@@ -555,3 +555,35 @@ test('T11 60s polling: collapsed stays brief, expanded goes full, dispose stops 
   u.button('重启 DSH') /* 卸载后按钮组件仍可渲染（无副作用断言不崩溃） */
   assert.equal(u.calls.length, total)
 })
+
+test('mini 回归：点击重启记录后视图切换+指针悬空，浮窗不立即消失', async () => {
+  const u = await ui(false)
+  u.button('重启 DSH').onMouseEnter(u.anchor)
+  await flush()
+  function find(label) {
+    function walk(el) {
+      return !el || typeof el !== 'object' ? [] : [el, ...(el.children || []).flat(Infinity).flatMap(walk)]
+    }
+    return walk(u.render()).find((x) => x.type === 'button' && (x.children || []).flat().includes(label))
+  }
+  function panelProps() {
+    function walk(el) {
+      return !el || typeof el !== 'object' ? [] : [el, ...(el.children || []).flat(Infinity).flatMap(walk)]
+    }
+    return walk(u.render()).find((x) => x.type === 'div' && x.props.id === 'qr-work')?.props
+  }
+  find('重启记录').props.onClick()
+  await flush()
+  assert.match(u.text(), /返回任务/)
+  /* 模拟点击后内容重排、指针落在浮窗外：触发 onMouseLeave。
+   * 旧版 160ms 即收起；300ms 宽限内（250ms 时）浮窗必须仍在。 */
+  panelProps().onMouseLeave()
+  await new Promise((r) => setTimeout(r, 250))
+  assert.match(u.text(), /返回任务/, 'panel survives the reflow gap')
+  /* 移回浮窗彻底救回（清除定时器），长期保留。 */
+  panelProps().onMouseEnter()
+  await new Promise((r) => setTimeout(r, 400))
+  assert.match(u.text(), /返回任务/)
+  u.button('重启 DSH').onBlur()
+  assert.doesNotMatch(u.text(), /qr-work/)
+})
