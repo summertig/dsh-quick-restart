@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>qr ui harness</title>
+<style>
+  body { margin: 0; min-height: 640px; font-family: -apple-system, "PingFang SC", "Segoe UI", sans-serif;
+         background: linear-gradient(180deg, #f7f8fa 0%, #eef1f5 100%); color: #17181c; }
+  .fake-header { height: 44px; display: flex; align-items: center; justify-content: flex-end;
+                 padding: 0 16px; background: #ffffffdd; border-bottom: 1px solid #e5e7eb; }
+  .fake-title { margin-right: auto; font-size: 13px; color: #636b78; }
+  #qr-slot { display: flex; }
+  #selftest-result { position: fixed; left: 8px; bottom: 8px; font: 12px ui-monospace, monospace; }
+</style>
+</head>
+<body>
+  <div class="fake-header">
+    <span class="fake-title">background-rebuild · 会话</span>
+    <div id="qr-slot"></div>
+  </div>
+  <div id="selftest-result">idle</div>
+  <script src="./react.min.js"></script>
+  <script src="./react-dom.min.js"></script>
+  <script>
+    window.__ModuleLoader__ = { load(m) { window.__qrFactory = m.factory } }
+  </script>
+  <script src="../../client.js"></script>
+  <script>
+    const React = window.React
+    const ReactDOM = window.ReactDOM
+    const params = new URLSearchParams(location.search)
+    const SCENE = params.get('scene') || 'changes'
+    const SELFTEST = params.has('selftest')
+
+    /* ---- mock host ---- */
+    const sessions = {
+      phase: 'ready',
+      ids: SCENE === 'empty' ? [] : ['s1', 's2'],
+      byId: {
+        s1: { displayTitle: '构建任务 · publish 流水线', running: true },
+        s2: { displayTitle: '文档站回归', running: true },
+      },
+    }
+    const NOW = Date.parse('2026-12-29T18:42:00')
+    const historyEntries = SCENE === 'empty' ? [] : [
+      { id: 'op-latest', phase: 'ready', reason: 'ready', created: NOW - 40000, armedAt: NOW - 37400, quitDoneAt: NOW - 32900, launchAt: NOW - 32700, readyAt: NOW - 28300, finished: NOW - 28150,
+        newRun: 'new-91', changesCheck: { at: NOW - 28100, results: [
+          { target: '@summertig/dsh-quick-restart', kind: 'update', verdict: 'verified', expected: '1.2.0', found: { version: '1.2.0' } },
+        ] } },
+    ]
+    const summary = { samples: SCENE === 'empty' ? 0 : 1, averageMs: SCENE === 'empty' ? null : 9500 }
+    const changes = [
+      { target: '@summertig/dsh-quick-restart', kind: 'update', verdict: 'restart', from: '1.1.0', to: '1.2.0', stage: 'install', restartReason: 'no-hmr', at: 1 },
+      { target: '@candle/dsh-theme-quiet', kind: 'install', verdict: 'restart', from: null, to: '0.4.2', stage: 'install', restartReason: 'no-hmr', at: 2 },
+    ]
+    const stateBody = () => JSON.stringify({
+      ok: true,
+      runId: 'shot-host',
+      work: SCENE === 'empty'
+        ? { known: true, ids: [], queued: [], backgroundJobs: [], background: 0, installing: false }
+        : { known: true, ids: ['s1', 's2'], queued: ['s2'], backgroundJobs: [{ owner: 's2', status: 'stopping' }], background: 1, installing: false },
+      operation: null,
+      changes: { count: SCENE === 'changes' ? 2 : 0, items: SCENE === 'changes' ? changes : [] },
+    })
+    window.fetch = async (url) => ({
+      ok: true,
+      status: 200,
+      json: async () => {
+        if (String(url).includes('/history')) return { ok: true, profile: 'desktop', entries: historyEntries, summary }
+        if (String(url).includes('/selfcheck'))
+          return { ok: true, checks: { helper: 'ok', connection: 'admitted', tasks: 'known', installLock: 'free' }, receipt: null, advice: '',
+                   versions: { plugin: '1.2.3', dsh: '0.4.0-rc.1', platform: 'darwin' } }
+        return JSON.parse(stateBody())
+      },
+    })
+
+    let mount
+    const ctx = {
+      slots: { inject(_, f) { f() }, register(_, f) { mount = f } },
+      sessions: { list: { getSnapshot: () => sessions } },
+      effect(f) { f(); return () => {} },
+      on() { return () => {} },
+      inject(_, f) { f({ uiWorkspace: { openSession() {} } }) },
+    }
+    window.__qrFactory((n) => (n === 'react' ? React : n === 'react-dom' ? ReactDOM : {})).apply(ctx)
+    const root = ReactDOM.createRoot(document.getElementById('qr-slot'))
+    root.render(mount())
+
+    /* ---- selftest: physical interaction regression on a real layout ---- */
+    if (SELFTEST) {
+      const out = (msg) => { document.getElementById('selftest-result').textContent = msg }
+      const panel = () => document.getElementById('qr-work')
+      /* React 18 从冒泡的 mouseover/mouseout 派生 enter/leave、focusout 派生 blur，
+       * 原生 mouseenter/blur 不冒泡收不到，这里派发对应冒泡事件。 */
+      const fire = (el, type) =>
+        el.dispatchEvent(new MouseEvent(type === 'mouseenter' ? 'mouseover' : type === 'mouseleave' ? 'mouseout' : type, { bubbles: true, cancelable: true }))
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+      ;(async () => {
+        try {
+          await wait(400)
+          let btn = null
+          for (let i = 0; i < 10 && !btn; i++) {
+            btn = document.querySelector('button.qr-head-btn')
+            if (!btn) await wait(200)
+          }
+          if (!btn) throw Error('header button missing')
+          /* 1. hover opens the panel */
+          fire(btn, 'mouseenter')
+          await wait(300)
+          if (!panel()) throw Error('hover panel did not open')
+          /* 2. click 重启记录: panel must survive the reflow (mini bug) */
+          const link = [...panel().querySelectorAll('button')].find((b) => b.textContent.includes('重启记录'))
+          if (!link) throw Error('history link missing')
+          link.click()
+          await wait(150)
+          if (!panel()) throw Error('panel vanished right after switching to history')
+          if (!panel().textContent.includes('返回任务')) throw Error('history view not rendered')
+          /* 3. pointer lands outside the (possibly shorter) panel: leave fires;
+           *    panel must survive the 300ms grace window. */
+          fire(panel(), 'mouseleave')
+          await wait(250)
+          if (!panel()) throw Error('panel closed during reflow grace window')
+          /* 4. pointer returns: stays open long-term. */
+          fire(panel(), 'mouseenter')
+          await wait(600)
+          if (!panel()) throw Error('panel closed after pointer returned')
+          /* 5. back to tasks keeps the panel. */
+          const back = [...panel().querySelectorAll('button')].find((b) => b.textContent.includes('返回任务'))
+          back.click()
+          await wait(150)
+          if (!panel()) throw Error('panel vanished when returning to tasks')
+          /* 6. blur closes it. */
+          fire(document.querySelector('button.qr-head-btn'), 'focusout')
+          await wait(100)
+          if (panel()) throw Error('panel still open after blur')
+          out('PASS')
+          document.title = 'SELFTEST-PASS'
+        } catch (e) {
+          out('FAIL: ' + e.message)
+          document.title = 'SELFTEST-FAIL'
+        }
+      })()
+    }
+  </script>
+</body>
+</html>

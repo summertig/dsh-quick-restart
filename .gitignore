@@ -1,3 +1,5 @@
 node_modules/
 .DS_Store
 .release/
+scripts/ui-harness/react.min.js
+scripts/ui-harness/react-dom.min.js
