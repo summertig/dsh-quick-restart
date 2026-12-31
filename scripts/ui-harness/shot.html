@@ -9,7 +9,7 @@
   body { margin: 0; width: 1280px; height: 708px; overflow: hidden;
          font-family: -apple-system, "PingFang SC", "Segoe UI", sans-serif; color: #1a1c20;
          background: radial-gradient(120% 90% at 30% 20%, #f6f7f9 0%, #e9ecf1 100%); }
-  .stage { width: 100%; height: 100%; padding: 46px 150px 0; }
+  .stage { width: 100%; height: 100%; padding: 40px 170px 0; }
   .topbar { height: 46px; background: #ffffff; border: 1px solid #e3e6eb; border-bottom: none;
             border-radius: 14px 14px 0 0; display: flex; align-items: center; padding: 0 18px; gap: 10px;
             box-shadow: 0 6px 18px rgba(20, 24, 33, 0.05); }
@@ -19,13 +19,13 @@
   .topbar .tab { font-size: 12.5px; color: #6a7080; padding: 4px 12px; border-radius: 7px; margin-right: 2px; }
   .topbar .tab.on { color: #33415e; background: #eef1f6; font-weight: 600; }
   #qr-slot { display: flex; }
-  .body-hint { height: 120px; background: linear-gradient(180deg, #ffffff 0%, #f7f8fa 100%);
+  .body-hint { height: 96px; background: linear-gradient(180deg, #ffffff 0%, #f7f8fa 100%);
                border: 1px solid #e3e6eb; border-top: 1px solid #eef0f3; border-radius: 0 0 14px 14px;
-               padding: 18px 22px; font-size: 13px; color: #9aa0ab; line-height: 1.7;
+               padding: 16px 22px; font-size: 13px; color: #9aa0ab; line-height: 1.7;
                box-shadow: 0 10px 24px rgba(20, 24, 33, 0.04); }
   .body-hint b { color: #6a7080; font-weight: 600; }
-  /* 市场图主体：浮窗整卡放大居中，指针语境自然。 */
-  #qr-work { transform: scale(1.55); transform-origin: top right; }
+  /* 市场图主体：zoom 为布局级缩放，文字真实重排渲染（transform 拉伸会模糊）。 */
+  #qr-work { zoom: 1.45; margin-top: 14px; }
   #selftest-result { position: fixed; left: 8px; bottom: 8px; font: 12px ui-monospace, monospace; }
 </style>
 </head>
@@ -39,7 +39,7 @@
     </div>
     <div class="body-hint">
       <b>会话上下文</b><br>
-      正在等待流水线收尾 · 2 个会话运行中 · 1 个后台作业正在停止
+      流水线收尾中 · 1 个会话运行 · 1 个后台作业正在停止
     </div>
   </div>
   <div id="selftest-result">idle</div>
@@ -59,37 +59,31 @@
     /* ---- mock host ---- */
     const sessions = {
       phase: 'ready',
-      ids: ['s1', 's2'],
+      ids: ['s1'],
       byId: {
         s1: { displayTitle: '升级验证 · publish 流水线', running: true },
-        s2: { displayTitle: '文档站回归', running: true },
       },
     }
     const NOW = Date.now() - 60000
     const historyEntries = [
-      { id: 'op-5', phase: 'ready', reason: 'ready', created: NOW - 300000, armedAt: NOW - 276000, quitDoneAt: NOW - 232000, launchAt: NOW - 230000, readyAt: NOW - 185000, finished: NOW - 183500,
-        newRun: 'new-5' },
       { id: 'op-4', phase: 'ready', reason: 'ready', created: NOW - 3600000, armedAt: NOW - 3576000, quitDoneAt: NOW - 3531000, launchAt: NOW - 3529000, readyAt: NOW - 3483000, finished: NOW - 3481500,
         newRun: 'new-4', changesCheck: { at: NOW - 3481000, results: [
           { target: '@summertig/dsh-quick-restart', kind: 'update', verdict: 'verified', expected: '1.2.0', found: { version: '1.2.0' } },
-          { target: '@candle/dsh-theme-quiet', kind: 'install', verdict: 'verified', expected: '0.4.2', found: { version: '0.4.2' } },
         ] } },
       { id: 'op-3', phase: 'cancelled', reason: 'cancelled', created: NOW - 86400000, armedAt: null, finished: NOW - 86000000 },
-      { id: 'op-2', phase: 'expired', reason: 'timeout', created: NOW - 172800000, armedAt: null, finished: NOW - 172440000 },
-      { id: 'op-1', phase: 'failed', reason: 'relaunch', created: NOW - 259200000, armedAt: NOW - 259198000, quitDoneAt: NOW - 259195000, launchAt: null, finished: NOW - 259190000 },
+      { id: 'op-2', phase: 'failed', reason: 'relaunch', created: NOW - 172800000, armedAt: NOW - 172798000, quitDoneAt: NOW - 172795000, launchAt: null, finished: NOW - 172790000 },
     ]
-    const summary = { samples: 3, averageMs: 11200 }
+    const summary = { samples: 2, averageMs: 11200 }
     const changes = [
       { target: '@summertig/dsh-quick-restart', kind: 'update', verdict: 'restart', from: '1.1.0', to: '1.2.0', stage: 'install', restartReason: 'no-hmr', at: 1 },
       { target: '@candle/dsh-theme-quiet', kind: 'install', verdict: 'restart', from: null, to: '0.4.2', stage: 'install', restartReason: 'no-hmr', at: 2 },
-      { target: '@x/debug-helper', kind: 'toggle', verdict: 'restart', from: null, to: null, stage: 'enable', restartReason: 'no-hmr', at: 3 },
     ]
     const stateBody = () => JSON.stringify({
       ok: true,
       runId: 'shot-host',
-      work: { known: true, ids: ['s1', 's2'], queued: ['s2'], backgroundJobs: [{ owner: 's2', status: 'stopping' }], background: 1, installing: false },
+      work: { known: true, ids: ['s1'], queued: [], backgroundJobs: [{ owner: 's1', status: 'stopping' }], background: 1, installing: false },
       operation: null,
-      changes: { count: 3, items: SCENE === 'changes' ? changes : [] },
+      changes: { count: 2, items: SCENE === 'changes' ? changes : [] },
     })
     window.fetch = async (url) => ({
       ok: true,
