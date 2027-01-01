@@ -2,6 +2,14 @@
 
 本文件记录 dsh-quick-restart 的全部版本变更（遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 约定）。
 
+## [1.2.5]
+
+### 修复插件管理页中文显示
+
+- `locale/zh-CN.json` 改名为 `locale/zh.json`：DSH 客户端解析插件元信息时按小写语言键匹配（界面中文的语言 id 为 `zh`，键名由 locale 文件名生成），`zh-CN` 键永远命中不了，1.2.3 起中文环境在插件面板回落显示 en.json 英文标题与描述。官方插件（如 dsh-context）均使用 `zh.json` 命名。
+- `package.json` 的 `files` 与 `exports` 同步改为 `locale/zh.json`。
+- 无行为与接口变更；英文环境显示不变。
+
 ## [1.2.4]
 
 ### 市场截图重制
